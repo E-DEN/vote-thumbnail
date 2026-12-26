@@ -23,6 +23,8 @@ import {
 import {
   configureListView,
   renderList,
+  getListPage,
+  restoreListPages,
   _buildSortedPool,
   _updateSortUI,
   _normalizeSortBtnWidths,
@@ -141,14 +143,30 @@ function applyVote(winnerId, loserId) {
   syncVoteToServer(winnerId, loserId);
 }
 
-// list/ranking 表示中に 1 分ごとサーバーから動画を再取得して再描画する
-async function _pollRefresh() {
-  if (!state.currentChannelKey) return;
-  if (currentView !== 'list' && currentView !== 'ranking') return;
+// 動画を再取得し、動画の増減があった場合のみ再描画する（スクロール位置・読み込み済み件数は維持）
+async function _reloadVideosKeepScroll() {
+  const key = state.currentChannelKey;
+  if (!key) return;
   try {
-    state.allVideos = await fetchChannelVideos(state.currentChannelKey);
+    const videos = await fetchChannelVideos(key);
+    if (key !== state.currentChannelKey) return;
+    const sig = vs => vs.map(v => v.id).sort().join(',');
+    const changed = sig(videos) !== sig(state.allVideos);
+    state.allVideos = videos;
+    if (!changed) return;
+    const scroller = document.getElementById(currentView === 'list' ? 'listScrollBody' : 'rankScrollBody');
+    const top = scroller ? scroller.scrollTop : 0;
+    const pages = currentView === 'list' ? getListPage() : 0;
     renderCurrentView();
+    if (currentView === 'list') restoreListPages(pages);
+    if (scroller) scroller.scrollTop = top;
   } catch { /* サイレント失敗 */ }
+}
+
+// list/ranking 表示中に 1 分ごとサーバーから動画を再取得する
+function _pollRefresh() {
+  if (currentView !== 'list' && currentView !== 'ranking') return;
+  return _reloadVideosKeepScroll();
 }
 
 // rating.js の loadRating を呼び出し、DOM も更新する
@@ -1510,11 +1528,7 @@ function init() {
     if (document.hidden) { _hiddenAt = Date.now(); return; }
     if (!_hiddenAt || Date.now() - _hiddenAt < 5 * 60 * 1000) return;
     _hiddenAt = 0;
-    if (!state.currentChannelKey) return;
-    try {
-      state.allVideos = await fetchChannelVideos(state.currentChannelKey);
-      renderCurrentView();
-    } catch { /* サイレント失敗 */ }
+    await _reloadVideosKeepScroll();
   });
 }
 

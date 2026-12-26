@@ -87,6 +87,18 @@ const _GALLERY_PATTERNS = [
   [4, [3, 2, 3, 2]],
 ];
 
+export function getListPage() {
+  return _listPage;
+}
+
+// 再描画後に、再描画前と同じ件数まで追加読み込みしてスクロール位置を復元可能にする
+export function restoreListPages(target) {
+  const append = _listMode === 'grid' ? _appendGridPage : _appendGalleryPage;
+  while (_listPage < target && _listPage * _LIST_PAGE_SIZE < _listSortedPool.length) {
+    append();
+  }
+}
+
 export function renderList() {
   _rebuildRatingRankMap();
   const _listViewBar = document.getElementById('listViewBar');
