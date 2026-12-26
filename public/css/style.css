@@ -4012,6 +4012,9 @@ a.rs-video-title:hover { color: var(--accent); }
 }
 .title-search.has-value .title-search-clear { display: block; }
 .title-search-clear:hover { color: var(--accent); }
+.title-search[hidden],
+.rs-playlist-search[hidden] { display: none; }
+.title-search-toggle.active { color: var(--accent); }
 .rs-playlist-search {
   flex-shrink: 0;
   padding: 6px 10px;

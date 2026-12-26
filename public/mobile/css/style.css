@@ -2758,3 +2758,8 @@ body:has(.m-bottom-nav[hidden]) .m-content {
   line-height: 1;
 }
 .title-search.has-value .title-search-clear { display: block; }
+.title-search[hidden] { display: none; }
+.title-search-toggle.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
