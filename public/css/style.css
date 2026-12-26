@@ -1867,7 +1867,7 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   display: flex;
   gap: 12px;
   height: 320px;
-  filter: saturate(0) brightness(0.15) blur(3px);
+  filter: saturate(0.3) brightness(0.45) blur(2px);
   transition: filter 0.5s;
 }
 .gallery-row.inbound {
@@ -2106,8 +2106,8 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   background: var(--surface2);
   cursor: pointer;
   position: relative;
-  /* 初期状態: グレースケール・暗い・ぼかし */
-  filter: saturate(0) brightness(0.15) blur(3px);
+  /* 初期状態: 少し暗く・ぼかし */
+  filter: saturate(0.3) brightness(0.45) blur(2px);
   transition: filter 0.5s, box-shadow 0.3s;
 }
 #listGrid.mode-shorts .gallery-cell--short.inbound {

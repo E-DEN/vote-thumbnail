@@ -132,13 +132,13 @@ export function renderList() {
   const _scrollRoot = document.getElementById('listScrollBody');
   _galleryObserver = new IntersectionObserver(function(entries) {
     entries.forEach(function(e) {
-      if (e.intersectionRatio >= 0.15) {
+      if (e.intersectionRatio >= 0.05) {
         e.target.classList.add('inbound');
       } else {
         e.target.classList.remove('inbound');
       }
     });
-  }, { root: _scrollRoot, threshold: [0, 0.15] });
+  }, { root: _scrollRoot, threshold: [0, 0.05] });
 
   if (state.currentCat === 'shorts') {
     grid.classList.add('mode-shorts');
