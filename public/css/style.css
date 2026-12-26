@@ -2228,10 +2228,6 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin-bottom: 4px;
-  transition: color 0.15s;
-}
-.list-info-title:hover {
-  color: var(--accent);
 }
 .list-info-meta {
   font-size: 12px;
