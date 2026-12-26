@@ -1,6 +1,14 @@
-import { t, getLang, applyLang, _I18N_DICTS } from './i18n.js';
-import { PIN_PALETTES, PIN_DROP_HEIGHT, PIN_DROP_SPEED, PIN_FADE_IN_FRAC, pinColorFromDensity, pinComputeKde, pinBuildPlaced, pinMakeElement, pinFillDummy } from './reactions-utils.js';
-import { initDepthGallery, destroyDepthGallery, getDepthGalleryScroll } from './depth-gallery.js';
+import { getLang, applyLang, _I18N_DICTS } from './i18n.js';
+import { destroyDepthGallery } from './depth-gallery.js';
+import { rs, PIN_SNAPS, LS_MAX_PINS, LS_PINS_VISIBLE, LS_DUMMY_ENABLED, LS_RS_PIN_OPACITY } from './reactions-state.js';
+import {
+  loadMyPins, _refreshVideoMeta, openModalReactions, startReactionsLoop, adjustReactionsLayers, applyPinPalette,
+  renderReactionsHeatmap, updatePinColors, renderReactionsPlaylist, showMyReactionsPin, reactionsClamp,
+  postReaction, _stopMyPin,
+} from './reactions-view.js';
+import { initReactionsTransport } from './reactions-transport.js';
+import { initSidebarResize } from './sidebar-resize.js';
+import { renderEmptyCat } from './empty-state.js';
 import { state, LS_CAT, LS_SORT, LS_HEATMAP_VISIBLE } from './state.js';
 import { loadRating as loadRatingCore, applyVoteLocal, syncVoteToServer } from './rating.js';
 import { loadChannels, saveChannels, fetchChannelVideos, filteredVideos } from './storage.js';
@@ -47,15 +55,12 @@ import {
   _renderRankingDepth,
   getRankMode,
   setRankMode,
-  setDepthScrollSaved,
 } from './ranking-view.js';
 import { configureVoteView, renderVote, updatePaceGauge } from './vote-view.js';
 import { configureChannelAdd, initChannelAdd, addChannelFromSidebarInput, applyUrlDecodePaste } from './channel-add.js';
 import {
   configureVideoMeta,
   _rebuildRatingRankMap,
-  openVideoDesc,
-  closeVideoDesc,
   _buildVideoMeta,
   _buildPinDot,
   _buildReactionsVideoMeta,
@@ -64,64 +69,10 @@ import {
 // channels はオブジェクトのエイリアス（参照が同一なので変更は state に反映される）
 const channels   = state.channels;
 
-// ---
-const LS_VIEW         = 'thumb-view';
-const LS_MAX_PINS     = 'thumb-max-pins';
-const LS_PINS_VISIBLE = 'thumb-pins-visible';
+const LS_VIEW = 'thumb-view';
 
-let _prevView = 'list';
-const _pollTimer = null;
 let _channelSelectionId = 0;
-// --- ReactionPin グローバル状態 ---
-const _reactionsSessionId = (function() {
-  let id = localStorage.getItem('thumb-session-id');
-  if (!id) {
-    id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-      const r = Math.random() * 16 | 0;
-      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
-    });
-    localStorage.setItem('thumb-session-id', id);
-  }
-  return id;
-})();
-let _reactionsCurrentVideoId = null;
-let _catVideoState = {};             // カテゴリ → 最後に選択した videoId
-let _reactionsActive = false;     // 投下ストリーム制御フラグ
-let _reactionsPinsVisible    = localStorage.getItem(LS_PINS_VISIBLE) !== '0';
-let _reactionsHeatmapVisible = localStorage.getItem(LS_HEATMAP_VISIBLE) === '1';
-let _reactionsSeeds = [];
-let _reactionsPins  = [];       // DB全ピン座標 (KDEサンプリング用)
-let _reactionsKde   = null;     // KDE重みキャッシュ
-const _reactionsMyPins = {};      // videoId → { x, y }
-let _myPinOnDrop    = null;     // animationend リスナー参照（重複登録防止）
-let _myPinAnimRaf   = 0;        // showMyReactionsPin アニメーション再開 rAF ID
-let _reactionsLoopTimer = 0;    // openReactionsMode の遅延起動タイマーID
-let _reactionsStartPlayback = null; // Transport IIFE から注入
-let _reactionsStopPlayback  = null; // Transport IIFE から注入: RAFループを即停止
-let _reactionsResetTransport = null; // Transport IIFE から注入: トランスポートを初期状態にリセット
-let _reactionsAdjustPins    = null; // Transport IIFE から注入: ピン表示数を再アニメなしで増減
-let _reactionsRestoreMyPin  = null; // Transport IIFE から注入: 現在時刻に応じて自分ピンを復元
-let _reactionsSetVolFromPins = null; // Transport IIFE から注入: ピン数→vol変換してUIを更新
-let _isPlaylistSwitch = false; // 再生リストからの切り替えかどうか
-let _suppressHistory = false;  // history.pushState を抑制するフラグ
-const PIN_SNAPS = [0, 1, 5, 10, 15, 20, 25, 30]; // スナップ値: 1=自分ピンのみ表示
-let _reactionsPinColor   = localStorage.getItem('react-pin-color')  || '#ec4899';
-const LS_RS_PIN_OPACITY  = 'thumb-rs-pin-opacity';
-let _reactionsPinOpacity = parseFloat(localStorage.getItem(LS_RS_PIN_OPACITY) || '1');
-
-function applyPinPalette() {
-  const wrap = document.getElementById('reactionsImgWrap');
-  if (!wrap) return;
-  const palette = PIN_PALETTES[_reactionsPinColor] || PIN_PALETTES['#ec4899'];
-  wrap.style.setProperty('--pin-c0', palette[0]);
-  wrap.style.setProperty('--pin-c1', palette[1]);
-  wrap.style.setProperty('--pin-c2', palette[2]);
-}
-
-// KDE 重み計算 → reactions-utils.js の pinComputeKde に委譲
-function reactionsComputeKde(pins) {
-  return pinComputeKde(pins);
-}
+let _catVideoState = {};  // カテゴリ → 最後に選択した videoId
 
 function applyVote(winnerId, loserId) {
   applyVoteLocal(winnerId, loserId);
@@ -163,21 +114,9 @@ function loadRating() {
   document.getElementById('voteCount').textContent = state.voteTotal;
 }
 
-// カテゴリに動画が0件のとき共通の空状態UIを指定コンテナに描画する
-function _renderEmptyCat(container, text) {
-  container.innerHTML =
-    '<div class="cat-empty-state">' +
-      '<svg class="cat-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>' +
-        '<path d="M22 12h-6l-2 3H10l-2-3H2"/>' +
-      '</svg>' +
-      '<p class="cat-empty-text">' + (text || t('cat-empty')) + '</p>' +
-    '</div>';
-}
-
 configureVideoMeta({
-  getMyPins: () => _reactionsMyPins,
-  getPinColor: () => _reactionsPinColor,
+  getMyPins: () => rs.myPins,
+  getPinColor: () => rs.pinColor,
 });
 
 // --- チャンネル選択 ---
@@ -186,7 +125,7 @@ async function selectChannel(key) {
   if (!ch) return;
   const selectionId = ++_channelSelectionId;
   state.currentChannelKey = key;
-  _reactionsCurrentVideoId = null;
+  rs.currentVideoId = null;
   _catVideoState = {};  // チャンネルをまたいだ動画状態は無効化
   // チャンネル切り替え時にピン・ヒートマップ・自分ピンをクリア
   const _pinsLayerCh = document.getElementById('reactionsPinsLayer');
@@ -243,511 +182,25 @@ async function selectChannel(key) {
   }
 }
 
-// --- サムネモーダル ---
-// --- ReactionPin ---
-function reactionsClamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-
-async function loadMyPins() {
-  try {
-    const resp = await fetch('/api/pins/my?session=' + encodeURIComponent(_reactionsSessionId));
-    if (!resp.ok) return;
-    const data = await resp.json();
-    (data.pins || []).forEach(function(p) {
-      if (!_reactionsMyPins[p.video_id]) {
-        _reactionsMyPins[p.video_id] = { x: p.x, y: p.y };
-      }
-    });
-  } catch {}
-}
-
-async function loadReactionSeeds(videoId) {
-  try {
-    const resp = await fetch('/api/pins/' + videoId + '/seeds?session=' + encodeURIComponent(_reactionsSessionId));
-    if (!resp.ok) return [];
-    const data = await resp.json();
-    _reactionsPins = data.pins  || [];
-    // 本物のピンが 2 件以上、またはトグル OFF ならダミー補完しない
-    const _realTotal = _reactionsPins.length + (data.my_pin ? 1 : 0);
-    if (_rsDummyEnabled && data.demo_fill && _realTotal < 2) pinFillDummy(_reactionsPins, 30);
-    _reactionsKde  = reactionsComputeKde(_reactionsPins);
-    // サーバーから自分のピンを復元（ローカルに未保存の場合）
-    if (data.my_pin && !_reactionsMyPins[videoId]) {
-      _reactionsMyPins[videoId] = { x: data.my_pin.x, y: data.my_pin.y };
-    }
-    return data.seeds || [];
-  } catch { return []; }
-}
-
-async function postReaction(videoId, x, y) {
-  try {
-    await fetch('/api/pins', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ video_id: videoId, session_id: _reactionsSessionId, x, y }),
-    });
-  } catch { /* サイレント失敗 */ }
-}
-
-// ヒートマップ用 offscreen canvas（ピン度数取得に常時使用）
-let _heatmapOffscreenCanvas = null;
-
-function renderReactionsHeatmap() {
-  const layer = document.getElementById('reactionsHeatmapLayer');
-  const w = layer.offsetWidth;
-  const h = layer.offsetHeight;
-  if (!w || !h) return;
-
-  // DOMを使い回してフリックを防ぐ（innerHTMLクリアしない）
-  let canvas = layer.querySelector('canvas');
-  if (!canvas) {
-    layer.innerHTML = '';
-    const underlay = document.createElement('div');
-    underlay.style.cssText = 'position:absolute;inset:0;background:rgba(0,0,0,0.70);pointer-events:none;';
-    canvas = document.createElement('canvas');
-    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;filter:blur(18px);';
-    layer.appendChild(underlay);
-    layer.appendChild(canvas);
-  }
-
-  // ピンがなければ canvas をクリアするだけ（underlay は残す）
-  if (!_reactionsPins || _reactionsPins.length === 0) {
-    canvas.width  = w;
-    canvas.height = h;
-    canvas.getContext('2d').clearRect(0, 0, w, h);
-    return;
-  }
-
-  canvas.width  = w;
-  canvas.height = h;
-
-  const ctx = canvas.getContext('2d');
-  ctx.clearRect(0, 0, w, h);
-  ctx.globalCompositeOperation = 'lighter';
-
-  const hex = (_reactionsPinColor || '#ec4899').replace('#', '');
-  const cr = parseInt(hex.slice(0, 2), 16);
-  const cg = parseInt(hex.slice(2, 4), 16);
-  const cb = parseInt(hex.slice(4, 6), 16);
-
-  const radius = Math.min(w, h) * 0.22;
-  const alpha = Math.min(0.25, 4.0 / _reactionsPins.length);
-
-  for (let i = 0; i < _reactionsPins.length; i++) {
-    const p  = _reactionsPins[i];
-    const cx = p.x * w;
-    const cy = p.y * h;
-    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
-    grad.addColorStop(0,   'rgba(' + cr + ',' + cg + ',' + cb + ',' + alpha.toFixed(4) + ')');
-    grad.addColorStop(0.3, 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (alpha * 0.6).toFixed(4) + ')');
-    grad.addColorStop(0.7, 'rgba(' + cr + ',' + cg + ',' + cb + ',' + (alpha * 0.15).toFixed(4) + ')');
-    grad.addColorStop(1,   'rgba(' + cr + ',' + cg + ',' + cb + ',0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // offscreenコピーを保持（ヒートマップ非表示時もdensity参照用）
-  _heatmapOffscreenCanvas = document.createElement('canvas');
-  _heatmapOffscreenCanvas.width  = w;
-  _heatmapOffscreenCanvas.height = h;
-  const oCtx = _heatmapOffscreenCanvas.getContext('2d');
-  oCtx.filter = 'blur(18px)';
-  oCtx.drawImage(canvas, 0, 0);
-  oCtx.filter = 'none';
-}
-
-let REACTIONS_MAX_PINS = parseInt(localStorage.getItem(LS_MAX_PINS), 10) || 10;
-const LS_DUMMY_ENABLED = 'thumb-rs-dummy';
-let _rsDummyEnabled = localStorage.getItem(LS_DUMMY_ENABLED) !== 'false';
-
-function _pinColorFromDensity(d) {
-  return pinColorFromDensity(d, PIN_PALETTES[_reactionsPinColor] || PIN_PALETTES['#ec4899']);
-}
-
-function updatePinColors() {
-  const pinsLayer = document.getElementById('reactionsPinsLayer');
-  if (!pinsLayer) return;
-  // ダミーピンも含めて fill を更新（CSS filter で脱色するため）
-  pinsLayer.querySelectorAll('.reactions-pin').forEach(function(el) {
-    const d = parseFloat(el.dataset.density) || 0.5;
-    const shadeIdx = d >= 0.67 ? 2 : d >= 0.34 ? 1 : 0;
-    const isDummy = el.classList.contains('reactions-pin--dummy');
-    el.className = 'reactions-pin shade-' + shadeIdx + (isDummy ? ' reactions-pin--dummy' : '');
-    const balloon = el.querySelector('.pin-balloon');
-    if (balloon) balloon.style.fill = _pinColorFromDensity(d);
-  });
-}
-
-function makeReactionsPinEl(x, y, density, skipDropAnim, pinProps) {
-  return pinMakeElement(x, y, density, skipDropAnim, pinProps, PIN_PALETTES[_reactionsPinColor] || PIN_PALETTES['#ec4899']);
-}
-
-function buildPlacedPins(limit) {
-  return pinBuildPlaced(_reactionsPins, limit != null ? limit : REACTIONS_MAX_PINS);
-}
-
-// max=1: 自分ピンがある動画ではコミュニティピンを出さない。自分ピンがなければ 1 件表示
-function _communityLimit(max) {
-  if (max === 0) return 0;
-  return _reactionsMyPins[_reactionsCurrentVideoId] ? Math.max(0, max - 1) : max;
-}
-
-// ミュート状態 (ピン表示 OFF / 最大ピン数 0 のとき true)
-let _mutedAll = false;
-
-function startReactionsLoop() {
-  _reactionsActive = false;
-  const pinsLayer = document.getElementById('reactionsPinsLayer');
-  if (!pinsLayer) return;
-  pinsLayer.innerHTML = '';
-  const commLimit = _communityLimit(REACTIONS_MAX_PINS);
-  const placed = buildPlacedPins(commLimit > 0 ? commLimit : 0);
-  // コミュニティピンなし: 自分ピンのみ即時表示して終了
-  if (!placed.length) {
-    const saved = _reactionsMyPins[_reactionsCurrentVideoId];
-    if (saved && _reactionsPinsVisible && REACTIONS_MAX_PINS > 0) {
-      showMyReactionsPin(saved.x, saved.y, true);
-    }
-    return;
-  }
-  _reactionsActive = true;
-  let emitted = 0;
-  function spawnOne() {
-    if (!_reactionsActive || emitted >= placed.length) {
-      _reactionsActive = false;
-      return;
-    }
-    const pin = placed[emitted++];
-    pinsLayer.appendChild(makeReactionsPinEl(pin.x, pin.y, pin.density, false, pin));
-    const delay = 80 + Math.random() * 200;
-    setTimeout(spawnOne, delay);
-  }
-  for (let s = 0; s < 5; s++) {
-    (function(offset) {
-      setTimeout(function() { if (_reactionsActive) spawnOne(); }, offset * 80);
-    })(s);
-  }
-}
-
-// pinsレイヤーを画像の実際描画領域に合わせる
-function adjustReactionsLayers() {
-  // img は width:100%;height:auto なので wrap と同サイズ
-  // レイヤーは CSS inset:0 のまま、ヒートマップcanvasのみ再描画
-  if (_reactionsHeatmapVisible) renderReactionsHeatmap();
-}
-
-let _reactionsResizeObserver = null;
-
-function startReactionsResizeObserver() {
-  if (_reactionsResizeObserver) return;
-  const wrap = document.getElementById('reactionsImgWrap');
-  if (!wrap || typeof ResizeObserver === 'undefined') return;
-  _reactionsResizeObserver = new ResizeObserver(function() {
-    adjustReactionsLayers();
-    const saved = _reactionsMyPins[_reactionsCurrentVideoId];
-    if (saved && !document.getElementById('reactionsMyPin').hidden) {
-      showMyReactionsPin(saved.x, saved.y, false);
-    }
-  });
-  _reactionsResizeObserver.observe(wrap);
-}
-
-function _stopMyPin() {
-  if (_reactionsLoopTimer) { clearTimeout(_reactionsLoopTimer); _reactionsLoopTimer = 0; }
-  if (_myPinAnimRaf) { cancelAnimationFrame(_myPinAnimRaf); _myPinAnimRaf = 0; }
-  const pin = document.getElementById('reactionsMyPin');
-  if (!pin) return;
-  if (_myPinOnDrop) { pin.removeEventListener('animationend', _myPinOnDrop); _myPinOnDrop = null; }
-  pin.getAnimations().forEach(function(a) { a.cancel(); });
-  const svg = document.getElementById('reactionsMyPinSvg');
-  if (svg) { svg.getAnimations().forEach(function(a) { a.cancel(); }); svg.style.animation = 'none'; }
-  pin.classList.remove('color-cycling', 'rs-floating');
-  pin.style.animation = 'none';
-  pin.style.transform = '';
-  pin.style.opacity   = '';
-  pin.hidden = true;
-  const shadow = document.getElementById('reactionsMyPinShadow');
-  if (shadow) shadow.hidden = true;
-}
-
-function showMyReactionsPin(x, y, withAnim) {
-  if (!_reactionsCurrentVideoId) return;
-  // x, y は画像内の相対位置（0〜1）。wrap内のレターボックスを考慮して変換
-  const wrap = document.getElementById('reactionsImgWrap');
-  const img  = document.getElementById('reactionsImg');
-  const pin  = document.getElementById('reactionsMyPin');
-  const nw = img.naturalWidth, nh = img.naturalHeight;
-  const wRect = wrap.getBoundingClientRect();
-  let left, top;
-  if (nw && nh && wRect.width && wRect.height) {
-    const scale = Math.min(wRect.width / nw, wRect.height / nh);
-    const iw = nw * scale, ih = nh * scale;
-    const ix = (wRect.width  - iw) / 2;
-    const iy = (wRect.height - ih) / 2;
-    left = ((ix + x * iw) / wRect.width  * 100) + '%';
-    // 先端座標計算: SVGの先端は底辺から 1.5px 上なので top に +1.5px みずかす (36x45のpin height/30 = 1.5)
-    top  = 'calc(' + ((iy + y * ih) / wRect.height * 100) + '% + 1.5px)';
-  } else {
-    left = (x * 100) + '%';
-    top  = 'calc(' + (y * 100) + '% + 1.5px)';
-  }
-  pin.style.left = left;
-  pin.style.top  = top;
-  pin.style.setProperty('--drop-h', PIN_DROP_HEIGHT + 'px');
-  pin.hidden = false;
-  // 影をクリック地点に固定
-  const shadow = document.getElementById('reactionsMyPinShadow');
-  if (shadow) {
-    shadow.style.left = left;
-    shadow.style.top  = top;
-    shadow.hidden = false;
-  }
-  const svg = document.getElementById('reactionsMyPinSvg');
-  // 既存タイマーを必ずクリアしてから設定（再クリック時の重複防止）
-  if (_myPinOnDrop) {
-    pin.removeEventListener('animationend', _myPinOnDrop);
-    _myPinOnDrop = null;
-  }
-  if (_myPinAnimRaf) {
-    cancelAnimationFrame(_myPinAnimRaf);
-    _myPinAnimRaf = 0;
-  }
-
-  // 既存アニメーションをキャンセルしてリセット
-  pin.classList.remove('color-cycling');
-  pin.getAnimations().forEach(function(a) { a.cancel(); });
-  svg.getAnimations().forEach(function(a) { a.cancel(); });
-  pin.style.transform = '';
-  pin.style.opacity   = '';
-  pin.style.animation = 'none';
-  svg.style.animation = 'none';
-
-  // rAF で次フレームに適用: 強制リフローを回避しつつアニメーションをリセット
-  _myPinAnimRaf = requestAnimationFrame(function() {
-    _myPinAnimRaf = 0;
-    if (withAnim) {
-      pin.style.animation = 'reactionsPinDrop ' + PIN_DROP_SPEED + 's linear forwards';
-      svg.style.animation = 'reactionsPinSvgSquash ' + PIN_DROP_SPEED + 's linear forwards';
-      pin.animate(
-        [
-          { opacity: 0, offset: 0 },
-          { opacity: _reactionsPinOpacity, offset: PIN_FADE_IN_FRAC },
-          { opacity: _reactionsPinOpacity, offset: 1 },
-        ],
-        { duration: PIN_DROP_SPEED * 1000, fill: 'forwards', easing: 'linear' }
-      );
-      // drop完了後にフロート + カラーサイクルへ切り替え、rs-floating 付与
-      _myPinOnDrop = function(e) {
-        if (e.animationName !== 'reactionsPinDrop') return;
-        _myPinOnDrop = null;
-        // CSS アニメーションは style 書き換えで直接切り替え（cancel 不要）
-        // → reactionsPinDrop の fill: forwards が外れる「空白フレーム」を防ぎ
-        //   transform: none になる一瞬でピンが 45px ずれるバグを回避する
-        const floatDur = (2.4 + Math.random() * 0.8).toFixed(2) + 's';
-        pin.style.animation = 'reactionsPinFloat ' + floatDur + ' ease-in-out infinite';
-        svg.style.animation = '';
-        // WAAPI opacity アニメーション（fill: forwards）だけ cancel して inline に固定
-        pin.getAnimations().forEach(function(a) {
-          if (!(a instanceof CSSAnimation)) { a.cancel(); }
-        });
-        pin.style.opacity = String(_reactionsPinOpacity);
-        pin.classList.add('color-cycling', 'rs-floating');
-      };
-      pin.addEventListener('animationend', _myPinOnDrop);
-    } else {
-      // 復元時: 即座に着地位置に表示 + float + カラーサイクル
-      pin.style.transform = 'translate(-50%, -100%)';
-      pin.style.opacity   = String(_reactionsPinOpacity);
-      const floatDur = (2.4 + Math.random() * 0.8).toFixed(2) + 's';
-      pin.style.animation = 'reactionsPinFloat ' + floatDur + ' ease-in-out infinite';
-      svg.style.animation = '';
-      pin.classList.add('color-cycling', 'rs-floating');
-    }
-  });
-}
-
-function openReactionsMode(videoId) {
-  if (!videoId) return;
-  closeVideoDesc();
-  if (_reactionsStopPlayback) _reactionsStopPlayback();
-  _reactionsCurrentVideoId = videoId;
-  _reactionsPins = [];
-  _reactionsKde  = null;
-  // 再生リスト以外からの遷移は初期状態に戻す
-  if (!_isPlaylistSwitch) {
-    _reactionsPinsVisible    = true;
-    _reactionsHeatmapVisible = false;
-    if (_reactionsResetTransport) _reactionsResetTransport();
-  }
-  _isPlaylistSwitch = false;
-  document.getElementById('reactionsPinsModeBtn').classList.toggle('active', _reactionsPinsVisible);
-  document.getElementById('reactionsHeatmapModeBtn').classList.toggle('active', _reactionsHeatmapVisible);
-  const _hmLayerReset = document.getElementById('reactionsHeatmapLayer');
-  _hmLayerReset.style.cssText = 'opacity:0;visibility:hidden;';  // 旧inline styleを完全クリア
-  _hmLayerReset.innerHTML = '';  // 動画切り替え時に前の canvas を破棄
-  const _pinsLayerReset = document.getElementById('reactionsPinsLayer');
-  _pinsLayerReset.style.cssText = 'visibility:' + (_reactionsPinsVisible ? 'visible' : 'hidden') + ';opacity:' + _reactionsPinOpacity + ';';  // 旧inline styleを完全クリア
-  _pinsLayerReset.innerHTML = '';
-  document.getElementById('reactionsMyPin').hidden = true;
-  const myPinShadow = document.getElementById('reactionsMyPinShadow');
-  if (myPinShadow) myPinShadow.hidden = true;
-  // 前回の注目エリア透過状態・一時停止状態をリセットし、現在の状態で再適用
-  const _imgWrap = document.getElementById('reactionsImgWrap');
-  if (_imgWrap) {
-    _imgWrap.classList.remove('rs-paused');
-  }
-  // パレットをCSS変数に適用（ヒートマップ・ピン両方が --pin-c0/1/2 を継承）
-  applyPinPalette();
-  // seeds 取得してアニメーション開始（サーバーからの自分のピン復元も含む）
-  loadReactionSeeds(videoId).then(function(seeds) {
-    _reactionsSeeds = seeds;
-    if (_reactionsHeatmapVisible) {
-      const _hmEl = document.getElementById('reactionsHeatmapLayer');
-      _hmEl.style.visibility = 'visible';
-      _hmEl.style.opacity    = '1';
-      renderReactionsHeatmap();
-    }
-    // ピン表示状態に関わらず常に再生開始（非表示中も裏で降り続ける）
-    if (_reactionsLoopTimer) { clearTimeout(_reactionsLoopTimer); _reactionsLoopTimer = 0; }
-    _reactionsLoopTimer = setTimeout(function() {
-      _reactionsLoopTimer = 0;
-      if (_reactionsStartPlayback) _reactionsStartPlayback(); else startReactionsLoop();
-    }, 200);
-  });
-}
-
-// ギャラリーからリアクション全画面で開く
-function openModalReactions(v) {
-  if (currentView !== 'reaction') _prevView = currentView;
-  // デプスギャラリーからの遷移時はスクロール位置を保存
-  if (currentView === 'ranking') {
-    setDepthScrollSaved(getDepthGalleryScroll());
-  }
-  const img = document.getElementById('reactionsImg');
-  img.onload = function() {
-    requestAnimationFrame(function() {
-      adjustReactionsLayers();
-      startReactionsResizeObserver();
-    });
-  };
-  img.src = v.thumb;
-  img.onerror = function() {
-    this.src = 'https://i.ytimg.com/vi/' + v.id + '/hqdefault.jpg';
-    requestAnimationFrame(adjustReactionsLayers);
-  };
-  const ytUrl = v.url || 'https://www.youtube.com/watch?v=' + v.id;
-  const titleEl = document.getElementById('reactionsTitle');
-  titleEl.textContent = v.title || '';
-  titleEl.href = ytUrl;
-  document.getElementById('reactionsVideoMeta').innerHTML = _buildReactionsVideoMeta(v) + _buildPinDot(v);
-  if (v.id !== _reactionsCurrentVideoId) openReactionsMode(v.id);
-  openVideoDesc(v);
-  showView('reaction');
-}
-window.openModalReactions = openModalReactions;
-
-function _refreshVideoMeta() {
-  const v = (state.allVideos || []).find(function(x) { return x.id === _reactionsCurrentVideoId; });
-  const el = document.getElementById('reactionsVideoMeta');
-  if (v && el) el.innerHTML = _buildReactionsVideoMeta(v) + _buildPinDot(v);
-}
-
-function renderReactionsPlaylist(selectedId) {
-  _rebuildRatingRankMap();
-  const pool = _buildSortedPool();
-  const countEl = document.getElementById('reactionsPlaylistCount');
-  const labelEl = document.getElementById('rsPanelLabel');
-  const body = document.getElementById('reactionsPlaylistBody');
-  if (!body) return;
-  const rsImgWrap   = document.getElementById('reactionsImgWrap');
-  const rsToolbar   = document.querySelector('.rs-toolbar');
-  const rsVideoInfo = document.querySelector('.rs-video-info');
-  const placeholder = document.getElementById('reactionsImgPlaceholder');
-  body.innerHTML = '';
-  if (countEl) countEl.textContent = pool.length;
-  if (labelEl) {
-    const _catKey = 'cat-' + (state.currentCat || 'videos');
-    labelEl.dataset.i18n = _catKey;
-    labelEl.textContent = t(_catKey);
-  }
-  if (pool.length === 0) {
-    if (rsImgWrap)   rsImgWrap.style.display   = '';
-    if (rsToolbar)   rsToolbar.style.display   = 'none';
-    if (rsVideoInfo) rsVideoInfo.style.display = 'none';
-    if (placeholder) placeholder.style.display = '';
-    _stopMyPin();
-    closeVideoDesc();
-    // JS 側でも直接中央揃えを設定（CSS :has() の効きが不安定なブラウザ対策）
-    body.style.display         = 'flex';
-    body.style.alignItems      = 'center';
-    body.style.justifyContent  = 'center';
-    body.style.overflowY       = 'hidden';
-    _renderEmptyCat(body);
-    return;
-  }
-  // 動画があるときはbodyの中央揃えスタイルをリセット
-  body.style.display        = '';
-  body.style.alignItems     = '';
-  body.style.justifyContent = '';
-  body.style.overflowY      = '';
-  const selectedInPool = selectedId && pool.some(function(v) { return v.id === selectedId; });
-  // 未選択かつ動画がある場合は先頭を自動選択してプレイリストを再描画
-  if (!selectedInPool) {
-    _isPlaylistSwitch = true;
-    openModalReactions(pool[0]);
-    return;
-  }
-  if (rsImgWrap)   rsImgWrap.style.display   = '';
-  if (rsToolbar)   rsToolbar.style.display   = '';
-  if (rsVideoInfo) rsVideoInfo.style.display = '';
-  if (placeholder) placeholder.style.display = 'none';
-  pool.forEach(function(v) {
-    const card = document.createElement('div');
-    card.className = 'rs-playlist-card' + (v.id === selectedId ? ' selected' : '');
-    card.dataset.vid = v.id;
-    const metaHtml = _buildVideoMeta(v);
-    const pinDot = _buildPinDot(v);
-    card.innerHTML =
-      '<div class="rs-playlist-thumb">' +
-        '<img src="' + v.thumb + '" alt="" loading="lazy" referrerpolicy="no-referrer"' +
-        ' onerror="this.src=\'https://i.ytimg.com/vi/' + v.id + '/hqdefault.jpg\'">' +
-      '</div>' +
-      '<div class="rs-playlist-info" title="' + v.title.replace(/"/g, '&quot;') + '">' +
-        '<div class="rs-playlist-title">' + v.title + '</div>' +
-        '<div class="rs-playlist-meta gallery-meta">' + metaHtml + pinDot + '</div>' +
-      '</div>';
-    card.addEventListener('click', (function(vid) {
-      return function() { _isPlaylistSwitch = true; openModalReactions(vid); };
-    }(v)));
-    body.appendChild(card);
-  });
-  const selected = body.querySelector('.selected');
-  if (selected) requestAnimationFrame(function() { selected.scrollIntoView({ block: 'nearest' }); });
-}
-
 configureListView({
   rebuildRatingRankMap: _rebuildRatingRankMap,
-  renderEmptyCat: _renderEmptyCat,
+  renderEmptyCat: renderEmptyCat,
   buildVideoMeta: _buildVideoMeta,
   buildPinDot: _buildPinDot,
   openModalReactions,
   getI18nDicts: () => _I18N_DICTS,
-  destroyDepthGallery,
 });
 
 configureRankingView({
   rebuildRatingRankMap: _rebuildRatingRankMap,
-  renderEmptyCat: _renderEmptyCat,
+  renderEmptyCat: renderEmptyCat,
   buildVideoMeta: _buildVideoMeta,
   buildPinDot: _buildPinDot,
   openModalReactions,
-  initDepthGallery,
-  destroyDepthGallery,
 });
 
 configureVoteView({
-  renderEmptyCat: _renderEmptyCat,
+  renderEmptyCat: renderEmptyCat,
   applyVote,
 });
 
@@ -756,8 +209,8 @@ configureRouter({
   renderList,
   renderRanking,
   renderReactionsPlaylist,
-  getReactionsCurrentVideoId: () => _reactionsCurrentVideoId,
-  isHistorySuppressed: () => _suppressHistory,
+  getReactionsCurrentVideoId: () => rs.currentVideoId,
+  isHistorySuppressed: () => rs.suppressHistory,
 });
 
 configureSidebar({ selectChannel });
@@ -1057,6 +510,8 @@ function init() {
 
   // 言語切替時に動的生成メタを再描画
   document.addEventListener('langchange', function() {
+    _normalizeSortBtnWidths();
+    if (currentView === 'ranking') renderRanking();
     if (!state.allVideos || !state.allVideos.length) return;
     // ギャラリー/グリッド再描画
     renderList();
@@ -1076,7 +531,7 @@ function init() {
   // --- アドレスバーでのハッシュ直接編集 ---
   window.addEventListener('hashchange', async function() {
     const st = parseHash();
-    _suppressHistory = true;
+    rs.suppressHistory = true;
     try {
       if (!st.channelKey || !channels[st.channelKey]) {
         state.currentChannelKey = null;
@@ -1096,14 +551,14 @@ function init() {
         }
       }
     } finally {
-      _suppressHistory = false;
+      rs.suppressHistory = false;
     }
   });
 
   // --- ブラウザ戻る/進む ---
   window.addEventListener('popstate', async function(e) {
     const st = e.state || parseHash();
-    _suppressHistory = true;
+    rs.suppressHistory = true;
     try {
       if (!st.channelKey || st.view === 'welcome') {
         state.currentChannelKey = null;
@@ -1122,7 +577,7 @@ function init() {
         if (view === 'reaction') {
           if (st.vid) {
             const v = (state.allVideos || []).find(x => x.id === st.vid);
-            if (v) { _isPlaylistSwitch = true; openModalReactions(v); }
+            if (v) { rs.isPlaylistSwitch = true; openModalReactions(v); }
             else { showView('reaction'); }
           } else {
             showView('reaction');
@@ -1132,7 +587,7 @@ function init() {
         }
       }
     } finally {
-      _suppressHistory = false;
+      rs.suppressHistory = false;
     }
   });
 
@@ -1154,21 +609,21 @@ function init() {
           btn.classList.toggle('active', btn.dataset.view === st.view);
         });
       }
-      _suppressHistory = true;
+      rs.suppressHistory = true;
       try {
         await selectChannel(st.channelKey);
         if (st.view === 'reaction' && st.vid) {
           const v = (state.allVideos || []).find(x => x.id === st.vid);
-          if (v) { _isPlaylistSwitch = true; openModalReactions(v); }
+          if (v) { rs.isPlaylistSwitch = true; openModalReactions(v); }
           else { showView('reaction'); }
         } else if (st.view && st.view !== currentView) {
           showView(st.view);
         }
       } finally {
-        _suppressHistory = false;
+        rs.suppressHistory = false;
       }
       history.replaceState(
-        { channelKey: state.currentChannelKey, view: currentView, vid: currentView === 'reaction' ? (_reactionsCurrentVideoId || null) : null },
+        { channelKey: state.currentChannelKey, view: currentView, vid: currentView === 'reaction' ? (rs.currentVideoId || null) : null },
         '',
         location.hash || '#'
       );
@@ -1232,13 +687,13 @@ function init() {
     const slider = document.getElementById('reactionsPinCountSlider');
     const valEl  = document.getElementById('reactionsPinCountVal');
     if (!slider) return;
-    slider.value = REACTIONS_MAX_PINS;
-    valEl.textContent = REACTIONS_MAX_PINS;
+    slider.value = rs.maxPins;
+    valEl.textContent = rs.maxPins;
     function updateFill(v) {
       const pct = (v - parseFloat(slider.min)) / (parseFloat(slider.max) - parseFloat(slider.min)) * 100;
       slider.style.setProperty('--fill', pct.toFixed(1) + '%');
     }
-    updateFill(REACTIONS_MAX_PINS);
+    updateFill(rs.maxPins);
     const _pinSliderDebounce = null;
     slider.addEventListener('input', function() {
       const raw = parseInt(this.value, 10);
@@ -1246,15 +701,15 @@ function init() {
         return Math.abs(b - raw) < Math.abs(a - raw) ? b : a;
       });
       this.value = snapped;
-      const oldMax = REACTIONS_MAX_PINS;
-      REACTIONS_MAX_PINS = snapped;
+      const oldMax = rs.maxPins;
+      rs.maxPins = snapped;
       localStorage.setItem(LS_MAX_PINS, snapped);
       valEl.textContent = snapped;
       updateFill(snapped);
-      if (_reactionsSetVolFromPins) _reactionsSetVolFromPins(REACTIONS_MAX_PINS);
-      if (_reactionsPinsVisible) {
-        if (_reactionsAdjustPins) {
-          _reactionsAdjustPins(oldMax, REACTIONS_MAX_PINS);
+      if (rs.setVolFromPins) rs.setVolFromPins(rs.maxPins);
+      if (rs.pinsVisible) {
+        if (rs.adjustPins) {
+          rs.adjustPins(oldMax, rs.maxPins);
         } else {
           startReactionsLoop();
         }
@@ -1266,9 +721,9 @@ function init() {
   (function() {
     const btn = document.getElementById('reactionsDummyToggle');
     if (!btn) return;
-    btn.checked = _rsDummyEnabled;
+    btn.checked = rs.dummyEnabled;
     btn.addEventListener('change', function() {
-      _rsDummyEnabled = this.checked;
+      rs.dummyEnabled = this.checked;
       localStorage.setItem(LS_DUMMY_ENABLED, String(this.checked));
       const layer = document.getElementById('reactionsPinsLayer');
       if (layer) layer.classList.toggle('dummy-hidden', !this.checked);
@@ -1280,35 +735,35 @@ function init() {
     const opSlider = document.getElementById('reactionsPinOpacitySlider');
     const opValEl  = document.getElementById('reactionsPinOpacityVal');
     if (!opSlider) return;
-    opSlider.value = Math.round(_reactionsPinOpacity * 100);
-    if (opValEl) opValEl.textContent = Math.round(_reactionsPinOpacity * 100) + '%';
+    opSlider.value = Math.round(rs.pinOpacity * 100);
+    if (opValEl) opValEl.textContent = Math.round(rs.pinOpacity * 100) + '%';
     function updateOpFill(v) {
       opSlider.style.setProperty('--fill', v + '%');
     }
-    updateOpFill(Math.round(_reactionsPinOpacity * 100));
+    updateOpFill(Math.round(rs.pinOpacity * 100));
     opSlider.addEventListener('input', function() {
-      _reactionsPinOpacity = parseInt(this.value, 10) / 100;
-      localStorage.setItem(LS_RS_PIN_OPACITY, _reactionsPinOpacity);
+      rs.pinOpacity = parseInt(this.value, 10) / 100;
+      localStorage.setItem(LS_RS_PIN_OPACITY, rs.pinOpacity);
       updateOpFill(this.value);
       if (opValEl) opValEl.textContent = this.value + '%';
       const layer = document.getElementById('reactionsPinsLayer');
-      if (layer) layer.style.opacity = String(_reactionsPinOpacity);
+      if (layer) layer.style.opacity = String(rs.pinOpacity);
       const myPin = document.getElementById('reactionsMyPin');
-      if (myPin && !myPin.hidden) myPin.style.opacity = String(_reactionsPinOpacity);
+      if (myPin && !myPin.hidden) myPin.style.opacity = String(rs.pinOpacity);
     });
   })();
 
   // ReactionPin: Pins / Heatmap 独立トグル
   document.getElementById('reactionsPinsModeBtn').addEventListener('click', function() {
-    _reactionsPinsVisible = !_reactionsPinsVisible;
-    localStorage.setItem(LS_PINS_VISIBLE, _reactionsPinsVisible ? '1' : '0');
-    this.classList.toggle('active', _reactionsPinsVisible);
+    rs.pinsVisible = !rs.pinsVisible;
+    localStorage.setItem(LS_PINS_VISIBLE, rs.pinsVisible ? '1' : '0');
+    this.classList.toggle('active', rs.pinsVisible);
     const pinsLayer   = document.getElementById('reactionsPinsLayer');
     const myPin       = document.getElementById('reactionsMyPin');
     const myPinShadow = document.getElementById('reactionsMyPinShadow');
-    if (_reactionsPinsVisible) {
+    if (rs.pinsVisible) {
       pinsLayer.style.visibility = 'visible';
-      if (_reactionsRestoreMyPin) _reactionsRestoreMyPin();
+      if (rs.restoreMyPin) rs.restoreMyPin();
     } else {
       pinsLayer.style.visibility = 'hidden';
       myPin.hidden = true;
@@ -1316,11 +771,11 @@ function init() {
     }
   });
   document.getElementById('reactionsHeatmapModeBtn').addEventListener('click', function() {
-    _reactionsHeatmapVisible = !_reactionsHeatmapVisible;
-    localStorage.setItem(LS_HEATMAP_VISIBLE, _reactionsHeatmapVisible ? '1' : '0');
-    this.classList.toggle('active', _reactionsHeatmapVisible);
+    rs.heatmapVisible = !rs.heatmapVisible;
+    localStorage.setItem(LS_HEATMAP_VISIBLE, rs.heatmapVisible ? '1' : '0');
+    this.classList.toggle('active', rs.heatmapVisible);
     const heatmapLayer = document.getElementById('reactionsHeatmapLayer');
-    if (_reactionsHeatmapVisible) {
+    if (rs.heatmapVisible) {
       heatmapLayer.style.visibility = 'visible';
       heatmapLayer.style.opacity    = '1';
       adjustReactionsLayers();
@@ -1335,20 +790,20 @@ function init() {
   // ReactionPin: カラースウォッチ（統一パレット）
   document.querySelectorAll('.rs-swatch').forEach(function(btn) {
     const color = btn.dataset.color;
-    if (color === _reactionsPinColor) {
+    if (color === rs.pinColor) {
       document.querySelectorAll('.rs-swatch').forEach(function(b) { b.classList.remove('active'); });
       btn.classList.add('active');
     }
     btn.addEventListener('click', function() {
       document.querySelectorAll('.rs-swatch').forEach(function(b) { b.classList.remove('active'); });
       btn.classList.add('active');
-      _reactionsPinColor = color;
+      rs.pinColor = color;
       localStorage.setItem('react-pin-color', color);
       applyPinPalette();
-      if (_reactionsHeatmapVisible) renderReactionsHeatmap();
-      if (_reactionsPinsVisible) updatePinColors();
+      if (rs.heatmapVisible) renderReactionsHeatmap();
+      if (rs.pinsVisible) updatePinColors();
       // プレイリストのピンドット色を即時更新
-      renderReactionsPlaylist(_reactionsCurrentVideoId);
+      renderReactionsPlaylist(rs.currentVideoId);
       _refreshVideoMeta();
     });
   });
@@ -1363,27 +818,27 @@ function init() {
   // ---- 画像エリア: クリック = ピン配置（トランスポート要素上は除外） ----
   _rsImgWrap.addEventListener('click', function(e) {
     if (currentView !== 'reaction') return;
-    if (!_reactionsCurrentVideoId) return;
+    if (!rs.currentVideoId) return;
     if (e.target.closest('#rsTransport, #rsTransportToggleBtn')) return;
     if (_rsDragFromTransport) { _rsDragFromTransport = false; return; }
     // トランスポート強制非表示中のみピン配置
-    if (!_reactionsPinsVisible) {
-      _reactionsPinsVisible = true;
+    if (!rs.pinsVisible) {
+      rs.pinsVisible = true;
       localStorage.setItem(LS_PINS_VISIBLE, '1');
       document.getElementById('reactionsPinsModeBtn').classList.add('active');
       document.getElementById('reactionsPinsLayer').style.visibility = 'visible';
-      const saved0 = _reactionsMyPins[_reactionsCurrentVideoId];
+      const saved0 = rs.myPins[rs.currentVideoId];
       if (saved0) showMyReactionsPin(saved0.x, saved0.y, true);
     }
     // 最大ピン数0→1: じぶんピンだけ表示できる状態にする
-    if (REACTIONS_MAX_PINS === 0) {
+    if (rs.maxPins === 0) {
       const _muteBtn2 = document.getElementById('rsMuteBtn');
       if (_muteBtn2) _muteBtn2.classList.remove('active');
-      _mutedAll = false;
-      REACTIONS_MAX_PINS = 1;
+      rs.mutedAll = false;
+      rs.maxPins = 1;
       localStorage.setItem(LS_MAX_PINS, 1);
-      if (_reactionsAdjustPins) _reactionsAdjustPins(0, 1);
-      if (_reactionsSetVolFromPins) _reactionsSetVolFromPins(1);
+      if (rs.adjustPins) rs.adjustPins(0, 1);
+      if (rs.setVolFromPins) rs.setVolFromPins(1);
     }
     const rect = _rsImgWrap.getBoundingClientRect();
     const cx = e.clientX - rect.left;
@@ -1397,10 +852,10 @@ function init() {
     if (cx < ix || cx > ix + iw || cy < iy || cy > iy + ih) return;
     const xp = reactionsClamp((cx - ix) / iw, 0.01, 0.99);
     const yp = reactionsClamp((cy - iy) / ih, 0.01, 0.99);
-    _reactionsMyPins[_reactionsCurrentVideoId] = { x: xp, y: yp };
+    rs.myPins[rs.currentVideoId] = { x: xp, y: yp };
     showMyReactionsPin(xp, yp, true);
-    if (_reactionsCurrentVideoId) postReaction(_reactionsCurrentVideoId, xp, yp);
-    renderReactionsPlaylist(_reactionsCurrentVideoId);
+    if (rs.currentVideoId) postReaction(rs.currentVideoId, xp, yp);
+    renderReactionsPlaylist(rs.currentVideoId);
     _refreshVideoMeta();
   });
 
@@ -1433,7 +888,7 @@ document.getElementById('channelHeader').addEventListener('click', e => {
   if (!tab) return;
   const view = tab.dataset.view;
   if (view === 'reaction') {
-    if (!_reactionsCurrentVideoId) {
+    if (!rs.currentVideoId) {
       const pool = filteredVideos();
       if (pool.length > 0) {
         openModalReactions(pool[0]);
@@ -1457,14 +912,14 @@ document.getElementById('catFilter').addEventListener('click', e => {
   if (newCat === state.currentCat) return;
   // 現カテゴリの動画選択を記憶してから切り替え
   const prevCat = state.currentCat;
-  if (_reactionsCurrentVideoId) _catVideoState[prevCat] = _reactionsCurrentVideoId;
+  if (rs.currentVideoId) _catVideoState[prevCat] = rs.currentVideoId;
   state.currentCat = newCat;
   localStorage.setItem(LS_CAT, state.currentCat);
   document.querySelectorAll('.cat-seg-btn').forEach(b => b.classList.toggle('active', b === btn));
   // 動画選択・ピンをリセット
-  _reactionsCurrentVideoId = null;
+  rs.currentVideoId = null;
   _stopMyPin();
-  if (_reactionsStopPlayback) _reactionsStopPlayback();
+  if (rs.stopPlayback) rs.stopPlayback();
   const _pinsLayerCat = document.getElementById('reactionsPinsLayer');
   if (_pinsLayerCat) _pinsLayerCat.innerHTML = '';
   const _hmLayerCat = document.getElementById('reactionsHeatmapLayer');
@@ -1478,7 +933,7 @@ document.getElementById('catFilter').addEventListener('click', e => {
   const _savedId = _catVideoState[newCat];
   if (_savedId && currentView === 'reaction') {
     const _savedV = (state.allVideos || []).find(function(v) { return v.id === _savedId; });
-    if (_savedV) { _isPlaylistSwitch = true; openModalReactions(_savedV); }
+    if (_savedV) { rs.isPlaylistSwitch = true; openModalReactions(_savedV); }
   }
 });
 
@@ -1497,1023 +952,6 @@ document.getElementById('catFilter').addEventListener('click', e => {
   });
 })();
 
-// --- サイドバーリサイズ ---
-(function() {
-  const handle = document.getElementById('sidebarResizeHandle');
-  const sidebar = document.getElementById('sidebar');
-  const STORAGE_KEY = 'sidebar-width';
-  const COMPACT_THRESHOLD = 100;
-  const COMPACT_WIDTH = 72;
-  const DEFAULT_WIDTH = 220;
-  const MAX_WIDTH = 400;
-  let _lastMX = 0, _lastMY = 0;
-  // 常時マウス位置を追跡（DOM再構築後の :hover 再評価に使う）
-  document.addEventListener('mousemove', function(e) { _lastMX = e.clientX; _lastMY = e.clientY; }, { passive: true });
-
-  function applyCompact(w, rerender) {
-    const wasCompact = sidebar.classList.contains('sidebar--compact');
-    const isNowCompact = w <= COMPACT_WIDTH;
-    if (rerender && wasCompact !== isNowCompact) {
-      const nav = document.getElementById('sidebarNav');
-      const addWrap = document.getElementById('sidebarCompactAddWrap');
-      // wide→compact切替時: navのサイドバー相対Y（=検索エリア高さ）を実測
-      // ただし status テキストが膨らんでいる場合は min-height(14px)超過分を除外する
-      let measuredNavTop = null;
-      if (!wasCompact) {
-        const sRect   = sidebar.getBoundingClientRect();
-        const statusEl = document.getElementById('sidebarSearchStatus');
-        const statusExtra = statusEl ? Math.max(0, statusEl.getBoundingClientRect().height - 14) : 0;
-        measuredNavTop = nav.getBoundingClientRect().top - sRect.top - statusExtra;
-      }
-      // 切替前: 最初に見える[data-key]要素のサイドバー相対Y位置を実測
-      let anchorKey = null, anchorAbsTop = 0;
-      const sidebarTop = sidebar.getBoundingClientRect().top;
-      for (const el of nav.querySelectorAll('[data-key]')) {
-        const absTop = el.getBoundingClientRect().top - sidebarTop;
-        if (absTop > -52) { anchorKey = el.dataset.key; anchorAbsTop = absTop; break; }
-      }
-      // モード切替
-      sidebar.classList.toggle('sidebar--compact', isNowCompact);
-      renderSidebar();
-      // DOM再構築後: Lucide アイコンを再レンダリングして :hover も再評価
-      if (!isNowCompact) {
-        if (typeof lucide !== 'undefined') lucide.createIcons();
-        document.dispatchEvent(new MouseEvent('mousemove', {
-          bubbles: true, cancelable: true,
-          clientX: _lastMX, clientY: _lastMY,
-          movementX: 1, movementY: 0,
-        }));
-      }
-      // addWrapの高さをワイドの検索エリア高さに合わせてコンパクトのch1位置をワイドのch1位置に一致させる
-      if (addWrap) {
-        if (isNowCompact && measuredNavTop !== null) {
-          addWrap.style.height = measuredNavTop + 'px';
-        } else if (!isNowCompact) {
-          addWrap.style.height = '';
-        }
-      }
-      // スクロール補正: アンカー要素をモード切替前と同じサイドバー相対Y位置に戻す
-      if (anchorKey) {
-        const newEl = nav.querySelector('[data-key="' + CSS.escape(anchorKey) + '"]');
-        if (newEl) {
-          const currentAbsTop = newEl.getBoundingClientRect().top - sidebarTop;
-          nav.scrollTop = Math.max(0, nav.scrollTop + currentAbsTop - anchorAbsTop);
-        }
-      }
-    } else {
-      sidebar.classList.toggle('sidebar--compact', isNowCompact);
-    }
-  }
-
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved) {
-    const w = parseInt(saved);
-    sidebar.style.width = w + 'px';
-    applyCompact(w, false);
-  }
-
-  let startX, startW, curW, _rafId = null;
-  function applyWidth(w) {
-    sidebar.style.width = w + 'px';
-    applyCompact(w, true);
-  }
-  function clampWidth(raw) {
-    const w = raw < COMPACT_THRESHOLD ? COMPACT_WIDTH : raw;
-    return Math.min(MAX_WIDTH, Math.max(COMPACT_WIDTH, Math.round(w)));
-  }
-  handle.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    startX = e.clientX;
-    startW = curW = sidebar.offsetWidth;
-    handle.setPointerCapture(e.pointerId);
-    handle.classList.add('dragging');
-    document.body.classList.add('sidebar-resizing');
-  });
-  handle.addEventListener('pointermove', e => {
-    if (!handle.hasPointerCapture(e.pointerId)) return;
-    _lastMX = e.clientX;
-    _lastMY = e.clientY;
-    curW = clampWidth(startW + e.clientX - startX);
-    if (_rafId) return;
-    _rafId = requestAnimationFrame(function() { _rafId = null; applyWidth(curW); });
-  });
-  function endDrag(e) {
-    if (!handle.hasPointerCapture(e.pointerId)) return;
-    handle.releasePointerCapture(e.pointerId);
-    if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
-    applyWidth(curW);
-    handle.classList.remove('dragging');
-    document.body.classList.remove('sidebar-resizing');
-    localStorage.setItem(STORAGE_KEY, curW);
-  }
-  handle.addEventListener('pointerup', endDrag);
-  handle.addEventListener('pointercancel', endDrag);
-  handle.addEventListener('dblclick', function() {
-    applyWidth(DEFAULT_WIDTH);
-    localStorage.removeItem(STORAGE_KEY);
-  });
-})();
-
-// --- リアクションプレイリストリサイズ（無効）---
-
-// ===== Reactions Transport =====
-(function() {
-  const transportEl   = document.getElementById('rsTransport');
-  const toggleBtn     = document.getElementById('rsTransportToggleBtn');
-  const playBtn       = document.getElementById('rsPlayBtn');
-  const stopBtn       = document.getElementById('rsStopBtn');
-  const muteBtn       = document.getElementById('rsMuteBtn');
-  const screenshotBtn = document.getElementById('rsScreenshotBtn');
-  const theaterBtn    = document.getElementById('rsTheaterBtn');
-  const fullscreenBtn = document.getElementById('rsFullscreenBtn');
-  const imgWrap       = document.getElementById('reactionsImgWrap');
-  const volTrack      = document.getElementById('rsVolTrack');
-  const volFill       = document.getElementById('rsVolFill');
-  const volThumb      = document.getElementById('rsVolThumb');
-  const volWrap       = document.getElementById('rsTransportVol');
-  const progressTrack = document.getElementById('rsProgressTrack');
-  const progressFill  = document.getElementById('rsProgressFill');
-  const progressThumb = document.getElementById('rsProgressThumb');
-  const timeLabel     = document.getElementById('rsTimeLabel');
-
-  let _transportVisible = true;
-  let _playing   = false;
-  // vol 0-100 にピン最大数をマッピング: PIN_SNAPS インデックス基準で初期化
-  const _pinInitIdx = PIN_SNAPS.indexOf(REACTIONS_MAX_PINS);
-  let _vol = _pinInitIdx >= 0
-    ? Math.round(_pinInitIdx / (PIN_SNAPS.length - 1) * 100)
-    : Math.round(REACTIONS_MAX_PINS / 30 * 100);
-  let _fsIdleTimer = null;
-  let _peekTimer    = null;
-  let _duration     = 4;
-  let _currentTime  = 0;
-  let _rafId        = null;
-  let _lastRafTs    = null;
-  let _placedPins   = [];
-  let _emittedCount = 0;
-  let _myPinEmitAt  = -1;  // 自分ピンのemitAt (-1=ピンなし)
-  let _myPinEmitted = false;
-
-  const _SVG_PLAY  = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>';
-  const _SVG_PAUSE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>';
-  const _SVG_VOLX  = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
-  const _SVG_VOL2  = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
-
-  // 初期状態を適用
-  transportEl.classList.add('visible');
-
-  // Transport 表示切替
-  toggleBtn.addEventListener('click', function() {
-    _transportVisible = !_transportVisible;
-    toggleBtn.classList.toggle('active', _transportVisible);
-    transportEl.classList.toggle('rs-transport-off', !_transportVisible);
-    if (_transportVisible) {
-      clearTimeout(_peekTimer);
-      transportEl.classList.remove('rs-transport-peek');
-      void transportEl.offsetWidth;
-      transportEl.classList.add('rs-transport-peek');
-      _peekTimer = setTimeout(function() { transportEl.classList.remove('rs-transport-peek'); }, 1000);
-    }
-  });
-
-  imgWrap.addEventListener('mouseenter', function() {
-    if (transportEl.classList.contains('rs-transport-peek')) {
-      clearTimeout(_peekTimer);
-      transportEl.classList.remove('rs-transport-peek');
-    }
-  });
-
-  // ---- タイムライン: 再生進行・シーク ----
-  function _fmtTime(s) {
-    const m   = Math.floor(s / 60);
-    const sec = Math.floor(s % 60);
-    return m + ':' + (sec < 10 ? '0' : '') + sec;
-  }
-  function _updateProgressUI() {
-    const pct = _duration > 0 ? _currentTime / _duration * 100 : 0;
-    progressFill.style.width = pct + '%';
-    progressThumb.style.left = pct + '%';
-    timeLabel.textContent = _fmtTime(_currentTime) + ' / ' + _fmtTime(_duration);
-  }
-  function _emitPinsUpTo(time) {
-    const pinsLayer = document.getElementById('reactionsPinsLayer');
-    if (!pinsLayer) return;
-    const cLimit = _communityLimit(REACTIONS_MAX_PINS);
-    while (_emittedCount < _placedPins.length && _emittedCount < cLimit && _placedPins[_emittedCount].emitAt <= time) {
-      const p = _placedPins[_emittedCount++];
-      pinsLayer.appendChild(makeReactionsPinEl(p.x, p.y, p.density, false, p));
-    }
-    // 自分ピン (max=0のときは非表示)
-    if (!_myPinEmitted && _myPinEmitAt >= 0 && time >= _myPinEmitAt && REACTIONS_MAX_PINS > 0) {
-      const saved = _reactionsMyPins[_reactionsCurrentVideoId];
-      if (saved && _reactionsPinsVisible) {
-        showMyReactionsPin(saved.x, saved.y, true);
-        _myPinEmitted = true;
-      }
-    }
-  }
-  function _seekTo(time) {
-    _currentTime  = Math.max(0, Math.min(_duration, time));
-    _emittedCount = 0;
-    const pinsLayer = document.getElementById('reactionsPinsLayer');
-    if (pinsLayer) {
-      pinsLayer.innerHTML = '';
-      const cLimit = _communityLimit(REACTIONS_MAX_PINS);
-      for (let i = 0; i < _placedPins.length; i++) {
-        if (i >= cLimit) break;
-        if (_currentTime > 0 && _placedPins[i].emitAt <= _currentTime) {
-          pinsLayer.appendChild(makeReactionsPinEl(_placedPins[i].x, _placedPins[i].y, _placedPins[i].density, true, _placedPins[i]));
-          _emittedCount++;
-        } else {
-          break;
-        }
-      }
-    }
-    // 自分ピン: emitAt を過ぎていれば即表示、まだなら非表示（t=0またはmax=0は常に非表示）
-    const myPin = document.getElementById('reactionsMyPin');
-    const myPinShadow = document.getElementById('reactionsMyPinShadow');
-    if (_myPinEmitAt >= 0 && _currentTime > 0 && _currentTime >= _myPinEmitAt && REACTIONS_MAX_PINS > 0) {
-      const saved = _reactionsMyPins[_reactionsCurrentVideoId];
-      if (saved && _reactionsPinsVisible && myPin && myPin.hidden) {
-        showMyReactionsPin(saved.x, saved.y, false);
-      }
-      _myPinEmitted = true;
-    } else {
-      if (myPin) myPin.hidden = true;
-      if (myPinShadow) myPinShadow.hidden = true;
-      _myPinEmitted = false;
-    }
-    _updateProgressUI();
-  }
-  function _tick(ts) {
-    if (!_playing) return;
-    const dt = _lastRafTs != null ? (ts - _lastRafTs) / 1000 : 0;
-    _lastRafTs   = ts;
-    _currentTime = Math.min(_duration, _currentTime + dt);
-    _updateProgressUI();
-    _emitPinsUpTo(_currentTime);
-    if (_currentTime < _duration) {
-      _rafId = requestAnimationFrame(_tick);
-    } else {
-      _playing   = false;
-      _lastRafTs = null;
-      _rafId     = null;
-      playBtn.innerHTML = _SVG_PLAY;
-      // 再生完了後はアニメーションをそのまま継続
-    }
-  }
-  function _startPlayback() {
-    _reactionsActive = false;
-    if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
-    _playing = false;
-    const pinsLayer = document.getElementById('reactionsPinsLayer');
-    if (pinsLayer) pinsLayer.innerHTML = '';
-    _placedPins = buildPlacedPins(30);
-    // 自分ピンのemitAtをランダムに設定
-    const saved = _reactionsMyPins[_reactionsCurrentVideoId];
-    const myPin = document.getElementById('reactionsMyPin');
-    const myPinShadow = document.getElementById('reactionsMyPinShadow');
-    _myPinEmitted = false;
-    if (myPin) myPin.hidden = true;
-    if (myPinShadow) myPinShadow.hidden = true;
-    // コミュニティピンなし: 自分ピンがあればシークを走らせる、なければ停止
-    if (!_placedPins.length) {
-      if (saved && _reactionsPinsVisible && REACTIONS_MAX_PINS > 0) {
-        _myPinEmitAt      = 0;
-        _duration         = Math.min(2.5, Math.max(1.0, _myPinEmitAt + 0.5));
-        _currentTime      = 0;
-        _emittedCount     = 0;
-        _playing          = true;
-        _lastRafTs        = null;
-        playBtn.innerHTML = _SVG_PAUSE;
-        _updateProgressUI();
-        _rafId = requestAnimationFrame(_tick);
-      } else {
-        _myPinEmitAt = -1;
-      }
-      return;
-    }
-    // 5ストリームの先頭スロット(stream[0]=0ms)を自分ピンに割り当て、
-    // stream[0] をその分だけ進めてからコミュニティピンに使う
-    const streams = [0, 80, 160, 240, 320]; // ms
-    if (saved) {
-      _myPinEmitAt = streams[0] / 1000; // = 0
-      streams[0] += 80 + Math.random() * 200;
-    } else {
-      _myPinEmitAt = -1;
-    }
-    for (let si = 0; si < _placedPins.length; si++) {
-      let minIdx = 0;
-      for (let k = 1; k < streams.length; k++) {
-        if (streams[k] < streams[minIdx]) minIdx = k;
-      }
-      _placedPins[si].emitAt = streams[minIdx] / 1000;
-      streams[minIdx] += 80 + Math.random() * 200;
-    }
-    _placedPins.sort(function(a, b) { return a.emitAt - b.emitAt; });
-    // シーク時にピンの見た目が変わらないよう、乱数値を事前に固定する
-    _placedPins.forEach(function(p) {
-      const baseScale = 0.6 + 0.8 * p.density;
-      p._scale    = baseScale + (Math.random() - 0.5) * 0.4;
-      p._floatDur = (2.4 + Math.random() * 0.8).toFixed(2);
-    });
-    // duration をピン最後の emitAt に合わせる（最低1秒・上限 2.5秒）
-    let lastEmit = _placedPins.length > 0 ? _placedPins[_placedPins.length - 1].emitAt : 0;
-    if (_myPinEmitAt >= 0) lastEmit = Math.max(lastEmit, _myPinEmitAt);
-    _duration = Math.min(2.5, Math.max(1.0, lastEmit + 0.5));
-    _emittedCount = 0;
-    _currentTime  = 0;
-    _playing      = true;
-    _lastRafTs    = null;
-    playBtn.innerHTML = _SVG_PAUSE;
-    _updateProgressUI();
-    const imgWrap = document.getElementById('reactionsImgWrap');
-    if (imgWrap) imgWrap.classList.remove('rs-paused');
-    _rafId = requestAnimationFrame(_tick);
-  }
-  _reactionsStartPlayback = function() {
-    // openReactionsMode 経由の自動起動
-    // ピンが表示中（ドロップ中 or フロート中）なら _startPlayback() 後に復元する
-    const pinEl    = document.getElementById('reactionsMyPin');
-    const wasDrop  = pinEl && !pinEl.hidden && _myPinOnDrop !== null;
-    const wasFloat = pinEl && !pinEl.hidden && pinEl.classList.contains('rs-floating');
-
-    _startPlayback();  // pin を hide して emitted=false にする（元の実装）
-
-    const saved = _reactionsMyPins[_reactionsCurrentVideoId];
-    if ((wasDrop || wasFloat) && saved && _reactionsPinsVisible && REACTIONS_MAX_PINS > 0) {
-      if (wasFloat) {
-        // フロート中だった: 即フロートで復元（再ドロップしない）
-        showMyReactionsPin(saved.x, saved.y, false);
-      } else {
-        // ドロップ中だった: 非表示を解除してアニメーション・リスナーをそのまま継続
-        if (pinEl) pinEl.hidden = false;
-        const shadow = document.getElementById('reactionsMyPinShadow');
-        if (shadow) shadow.hidden = false;
-      }
-      _myPinEmitted = true;  // タイムライン再 emit を抑制
-    }
-  };
-  _reactionsStopPlayback = function() {
-    if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
-    _playing = false;
-    _currentTime = 0;
-    _updateProgressUI();
-  };
-  _reactionsResetTransport = function() {
-    _transportVisible = true;
-    toggleBtn.classList.add('active');
-    transportEl.classList.remove('rs-transport-off');
-  };
-
-  // ---- ピン表示数調整: 再アニメなしで増減 ----
-  function _adjustPinDisplay(oldMax, newMax) {
-    const pinsLayer = document.getElementById('reactionsPinsLayer');
-    const myPin = document.getElementById('reactionsMyPin');
-    const myPinShadow = document.getElementById('reactionsMyPinShadow');
-    // 自分ピンの表示: _placedPins の有無に関わらず先に処理
-    if (newMax === 0) {
-      if (myPin) myPin.hidden = true;
-      if (myPinShadow) myPinShadow.hidden = true;
-    } else if (oldMax === 0 || (oldMax > 1 && newMax === 1)) {
-      // 0から復元、または 5以上→1 でもmyPinを復元
-      const saved = _reactionsMyPins[_reactionsCurrentVideoId];
-      if (saved && _reactionsPinsVisible && myPin && myPin.hidden) {
-        // _myPinEmitAt < 0 は手動配置(即時表示)、>= 0 はタイムライン管理(時刻チェック)
-        const shouldShow = _myPinEmitAt < 0 || (_currentTime > 0 && _currentTime >= _myPinEmitAt);
-        if (shouldShow) showMyReactionsPin(saved.x, saved.y, false);
-      }
-    }
-    if (!pinsLayer || !_placedPins.length) return;
-    const oldLimit = _communityLimit(oldMax);
-    const newLimit = _communityLimit(newMax);
-    if (newLimit < oldLimit) {
-      const rendered = pinsLayer.querySelectorAll('.reactions-pin');
-      for (let i = rendered.length - 1; i >= newLimit; i--) {
-        rendered[i].remove();
-      }
-      if (_emittedCount > newLimit) _emittedCount = newLimit;
-    } else if (newLimit > oldLimit) {
-      const toAdd = Math.min(newLimit, _placedPins.length);
-      for (let i = _emittedCount; i < toAdd; i++) {
-        if (_placedPins[i].emitAt <= _currentTime) {
-          pinsLayer.appendChild(makeReactionsPinEl(_placedPins[i].x, _placedPins[i].y, _placedPins[i].density, true, _placedPins[i]));
-          _emittedCount++;
-        } else {
-          break;
-        }
-      }
-    }
-  }
-  _reactionsAdjustPins = _adjustPinDisplay;
-
-  // ピン数 → vol に逆変換してボリュームUIを更新 (ツールバーIIFEから呼べるよう注入)
-  _reactionsSetVolFromPins = function(pins) {
-    const idx = PIN_SNAPS.indexOf(pins);
-    _vol = idx >= 0 ? Math.round(idx / (PIN_SNAPS.length - 1) * 100) : Math.round(pins / 30 * 100);
-    _applyVolAsPinCount();
-    _updateVolUI();
-  };
-
-  // 現在時刻に応じて自分ピンを復元 (ツールバーIIFEから呼べるよう注入)
-  _reactionsRestoreMyPin = function() {
-    if (REACTIONS_MAX_PINS > 0) {
-      const saved = _reactionsMyPins[_reactionsCurrentVideoId];
-      if (saved && _reactionsPinsVisible) {
-        const myPin = document.getElementById('reactionsMyPin');
-        // _myPinEmitAt < 0 は手動配置(即時)、>= 0 はタイムライン管理(時刻チェック)
-        const shouldShow = _myPinEmitAt < 0 || (_currentTime > 0 && _currentTime >= _myPinEmitAt);
-        if (shouldShow && myPin && myPin.hidden) showMyReactionsPin(saved.x, saved.y, false);
-      }
-    }
-    const imgWrap = document.getElementById('reactionsImgWrap');
-    if (imgWrap) imgWrap.classList.remove('rs-paused');
-  };
-
-  // ---- 再生/一時停止 ----
-  playBtn.addEventListener('click', function(e) {
-    e.stopPropagation();
-    if (!_playing) {
-      if (!_reactionsPinsVisible) return;
-      if (_placedPins.length === 0 || _currentTime >= _duration) {
-        _startPlayback();
-      } else {
-        // 再生中にピンを新規配置した場合 _myPinEmitAt が -1 のままなので更新
-        if (_myPinEmitAt < 0 && _reactionsMyPins[_reactionsCurrentVideoId]) {
-          _myPinEmitAt = 0;
-          _myPinEmitted = false;
-        }
-        _playing   = true;
-        _lastRafTs = null;
-        playBtn.innerHTML = _SVG_PAUSE;
-        const imgWrap = document.getElementById('reactionsImgWrap');
-        if (imgWrap) imgWrap.classList.remove('rs-paused');
-        // 自分ピン: フロート・カラーサイクルを再開
-        const _myPinEl = document.getElementById('reactionsMyPin');
-        if (_myPinEl && _myPinEl.classList.contains('rs-floating')) {
-          _myPinEl.getAnimations({ subtree: true }).forEach(function(a) { a.play(); });
-        }
-        _rafId = requestAnimationFrame(_tick);
-      }
-    } else {
-      if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
-      _playing   = false;
-      _lastRafTs = null;
-      playBtn.innerHTML = _SVG_PLAY;
-      const imgWrap = document.getElementById('reactionsImgWrap');
-      if (imgWrap) imgWrap.classList.add('rs-paused');
-      // 自分ピン: フロート・カラーサイクルだけ停止（ドロップ中は対象外）
-      const _myPinEl = document.getElementById('reactionsMyPin');
-      if (_myPinEl && _myPinEl.classList.contains('rs-floating')) {
-        _myPinEl.getAnimations({ subtree: true }).forEach(function(a) { a.pause(); });
-      }
-    }
-  });
-
-  // ---- 停止: タイムラインリセット ----
-  stopBtn.addEventListener('click', function(e) {
-    e.stopPropagation();
-    if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
-    _reactionsActive = false;
-    _playing      = false;
-    _currentTime  = 0;
-    _emittedCount = 0;
-    _placedPins   = [];
-    _myPinEmitAt  = -1;
-    _myPinEmitted = false;
-    _lastRafTs    = null;
-    playBtn.innerHTML = _SVG_PLAY;
-    const pinsLayer = document.getElementById('reactionsPinsLayer');
-    if (pinsLayer) pinsLayer.innerHTML = '';
-    const myPin = document.getElementById('reactionsMyPin');
-    const myPinShadow = document.getElementById('reactionsMyPinShadow');
-    if (myPin) myPin.hidden = true;
-    if (myPinShadow) myPinShadow.hidden = true;
-    _updateProgressUI();
-  });
-
-  // ---- プログレスバー: シーク ----
-  let _progressDragging = false;
-  function _progressSeek(clientX) {
-    if (_duration <= 0) return;
-    const r = progressTrack.getBoundingClientRect();
-    const pct = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
-    _seekTo(pct * _duration);
-  }
-  progressTrack.addEventListener('mousedown', function(e) {
-    if (_duration <= 0) return;
-    _progressDragging = true;
-    progressTrack.classList.add('dragging');
-    const pinsLayer = document.getElementById('reactionsPinsLayer');
-    if (pinsLayer) pinsLayer.classList.add('rs-seeking');
-    _progressSeek(e.clientX);
-    e.preventDefault();
-    e.stopPropagation();
-  });
-  document.addEventListener('mousemove', function(e) { if (_progressDragging) _progressSeek(e.clientX); });
-  document.addEventListener('mouseup', function() {
-    if (_progressDragging) {
-      _progressDragging = false;
-      progressTrack.classList.remove('dragging');
-      const pinsLayer = document.getElementById('reactionsPinsLayer');
-      if (pinsLayer) pinsLayer.classList.remove('rs-seeking');
-    }
-  });
-
-  // ---- 音量UI: 好きピン表示状態を反映 ----
-  function _updateVolUI() {
-    const displayVol = _mutedAll ? 0 : _vol;
-    volFill.style.height  = displayVol + '%';
-    volThumb.style.bottom = displayVol + '%';
-    muteBtn.innerHTML = _mutedAll ? _SVG_VOLX : _SVG_VOL2;
-  }
-  _updateVolUI();
-
-  // ---- ミュートボタン: 自ピン + コミュニティピンレイヤー表示切替 ----
-
-  muteBtn.addEventListener('click', function(e) {
-    e.stopPropagation();
-    // pinsModeBtnと連動: ミュート = ピン非表示
-    _reactionsPinsVisible = !_reactionsPinsVisible;
-    localStorage.setItem(LS_PINS_VISIBLE, _reactionsPinsVisible ? '1' : '0');
-    const pinsModeBtn = document.getElementById('reactionsPinsModeBtn');
-    if (pinsModeBtn) pinsModeBtn.classList.toggle('active', _reactionsPinsVisible);
-    const myPin       = document.getElementById('reactionsMyPin');
-    const myPinShadow = document.getElementById('reactionsMyPinShadow');
-    const pinsLayer   = document.getElementById('reactionsPinsLayer');
-    _mutedAll = !_reactionsPinsVisible;
-    if (_mutedAll) {
-      if (myPin) myPin.hidden = true;
-      if (myPinShadow) myPinShadow.hidden = true;
-      if (pinsLayer) pinsLayer.style.visibility = 'hidden';
-      // RAFループは継続（裏で降り続ける）
-    } else {
-      if (pinsLayer) pinsLayer.style.visibility = 'visible';
-      _reactionsRestoreMyPin();
-    }
-    _updateVolUI();
-    _applyVolAsPinCount();
-  });
-
-  // ---- 音量スライダー: 最大ピン数を調整 ----
-  function _volToMaxPins(v) {
-    const idx = Math.round(v / 100 * (PIN_SNAPS.length - 1));
-    return PIN_SNAPS[Math.max(0, Math.min(PIN_SNAPS.length - 1, idx))];
-  }
-  function _applyVolAsPinCount() {
-    const pins = _volToMaxPins(_vol);
-    REACTIONS_MAX_PINS = pins;
-    localStorage.setItem(LS_MAX_PINS, pins);
-    const slider = document.getElementById('reactionsPinCountSlider');
-    const valEl  = document.getElementById('reactionsPinCountVal');
-    const displayPins = _mutedAll ? 0 : pins;
-    if (slider) {
-      slider.value = displayPins;
-      const pct = (displayPins - parseFloat(slider.min)) / (parseFloat(slider.max) - parseFloat(slider.min)) * 100;
-      slider.style.setProperty('--fill', pct.toFixed(1) + '%');
-    }
-    if (valEl) valEl.textContent = displayPins;
-  }
-
-  let _volDragging = false;
-  function _volSeek(clientY) {
-    const r = volTrack.getBoundingClientRect();
-    _vol = Math.round(Math.min(100, Math.max(0, (1 - (clientY - r.top) / r.height) * 100)));
-    _updateVolUI();
-    const oldMax = REACTIONS_MAX_PINS;
-    _applyVolAsPinCount();
-    if (_reactionsPinsVisible) {
-      _adjustPinDisplay(oldMax, REACTIONS_MAX_PINS);
-    }
-  }
-  volTrack.addEventListener('mousedown', function(e) {
-    _volDragging = true;
-    volTrack.classList.add('dragging');
-    volWrap.classList.add('vol-open');
-    _volSeek(e.clientY);
-    e.preventDefault();
-    e.stopPropagation();
-  });
-  document.addEventListener('mousemove', function(e) { if (_volDragging) _volSeek(e.clientY); });
-  document.addEventListener('mouseup', function() {
-    if (_volDragging) { _volDragging = false; volTrack.classList.remove('dragging'); volWrap.classList.remove('vol-open'); }
-  });
-  volTrack.addEventListener('wheel', function(e) {
-    e.preventDefault();
-    _vol = Math.min(100, Math.max(0, _vol - Math.sign(e.deltaY) * (e.shiftKey ? 10 : 1)));
-    _updateVolUI();
-    const oldMax = REACTIONS_MAX_PINS;
-    _applyVolAsPinCount();
-    if (_reactionsPinsVisible) {
-      _adjustPinDisplay(oldMax, REACTIONS_MAX_PINS);
-    }
-  }, { passive: false });
-
-  // 初期ボリュームUI・プログレスバーを適用
-  _applyVolAsPinCount();
-  _updateProgressUI();
-
-  // ---- スクリーンショット: 画像 + ヒートマップ + ピンを合成して保存 ----
-  const _BALLOON_PATH = new Path2D('M12,29 C5.5,21.5 1.5,17 1.5,11 a10.5,10.5,0,0,1,21,0 C22.5,17 18.5,21.5 12,29 Z');
-  const _HEART_PATH   = new Path2D('M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z');
-
-  function _drawPinOnCanvas(ctx, px, py, sz, szH, color, lW, lH) {
-    const elX = px * lW - sz / 2;
-    const elY = py * lH + szH / 30 - szH;
-    ctx.save();
-    ctx.translate(elX, elY);
-    ctx.scale(sz / 24, szH / 30);
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 3;
-    ctx.fillStyle = color;
-    ctx.fill(_BALLOON_PATH);
-    ctx.shadowColor = 'transparent';
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.translate(12, 11);
-    ctx.scale(0.38, 0.38);
-    ctx.translate(-12, -12);
-    ctx.fill(_HEART_PATH);
-    ctx.restore();
-  }
-
-  screenshotBtn.addEventListener('click', function(e) {
-    e.stopPropagation();
-    const rsImg = document.getElementById('reactionsImg');
-    if (!rsImg || !rsImg.src) return;
-    const pinsLayer    = document.getElementById('reactionsPinsLayer');
-    const heatmapLayer = document.getElementById('reactionsHeatmapLayer');
-    const lW = parseFloat(pinsLayer.style.width)  || pinsLayer.offsetWidth;
-    const lH = parseFloat(pinsLayer.style.height) || pinsLayer.offsetHeight;
-    if (!lW || !lH) return;
-
-    const canvas = document.createElement('canvas');
-    canvas.width  = lW;
-    canvas.height = lH;
-    const ctx = canvas.getContext('2d');
-
-    function _compositeAndExport(blobUrl) {
-      const tmp = new Image();
-      tmp.onload = function() {
-        ctx.drawImage(tmp, 0, 0, lW, lH);
-        if (blobUrl.startsWith('blob:')) URL.revokeObjectURL(blobUrl);
-
-        // ヒートマップ（CSS filter:blur と同じブラーをかけて描画）
-        if (_reactionsHeatmapVisible) {
-          const hmCanvas = heatmapLayer.querySelector('canvas');
-          if (hmCanvas) {
-            // 下地: 暗オーバーレイ
-            ctx.save();
-            ctx.fillStyle = 'rgba(0,0,0,0.60)';
-            ctx.fillRect(0, 0, lW, lH);
-            ctx.restore();
-            // ヒートマップ本体
-            ctx.save();
-            ctx.filter = 'blur(18px)';
-            ctx.drawImage(hmCanvas, 0, 0, lW, lH);
-            ctx.restore();
-          }
-        }
-
-        // コミュニティピン
-        if (_reactionsPinsVisible) {
-          pinsLayer.querySelectorAll('.reactions-pin').forEach(function(pinEl) {
-            const px = parseFloat(pinEl.dataset.x);
-            const py = parseFloat(pinEl.dataset.y);
-            const svgEl = pinEl.querySelector('svg');
-            if (!svgEl) return;
-            const sz  = parseFloat(svgEl.getAttribute('width'));
-            const szH = parseFloat(svgEl.getAttribute('height'));
-            const balloonEl = pinEl.querySelector('.pin-balloon');
-            const color = balloonEl ? (balloonEl.style.fill || '#ec4899') : '#ec4899';
-            _drawPinOnCanvas(ctx, px, py, sz, szH, color, lW, lH);
-          });
-        }
-
-        // 好きピン
-        const myPin = document.getElementById('reactionsMyPin');
-        if (myPin && !myPin.hidden) {
-          const saved = _reactionsMyPins[_reactionsCurrentVideoId];
-          if (saved) {
-            const myPinSvg = document.getElementById('reactionsMyPinSvg');
-            const mySz  = myPinSvg ? parseFloat(myPinSvg.getAttribute('width'))  : 36;
-            const mySzH = myPinSvg ? parseFloat(myPinSvg.getAttribute('height')) : 45;
-            const myBalloon = myPinSvg ? myPinSvg.querySelector('.pin-balloon') : null;
-            const myColor = myBalloon ? (myBalloon.style.fill || getComputedStyle(myBalloon).fill || '#ec4899') : '#ec4899';
-            _drawPinOnCanvas(ctx, saved.x, saved.y, mySz, mySzH, myColor, lW, lH);
-            // 「あなた」ラベルをピンの吹き出し内に描画
-            const labelText = t('react-you');
-            const pinCx = saved.x * lW;
-            const pinTop = saved.y * lH + mySzH / 30 - mySzH;
-            const labelFs = Math.max(7, Math.round(mySz * 0.22));
-            ctx.save();
-            ctx.font = '800 ' + labelFs + 'px "Segoe UI",sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'top';
-            ctx.shadowColor = 'rgba(0,0,0,0.95)';
-            ctx.shadowBlur = 3;
-            ctx.fillStyle = 'rgba(255,255,255,0.96)';
-            ctx.fillText(labelText, pinCx, pinTop + Math.round(mySzH * 0.06));
-            ctx.restore();
-          }
-        }
-
-        // 透かし: チャンネルアイコン・チャンネル名・動画タイトル
-        const _ltCh  = channels[state.currentChannelKey];
-        const _ltVid = state.allVideos.find(function(v) { return v.id === _reactionsCurrentVideoId; });
-
-        function _roundRectPath(c, x, y, w, h, r) {
-          c.beginPath();
-          c.moveTo(x + r, y);
-          c.lineTo(x + w - r, y); c.quadraticCurveTo(x + w, y, x + w, y + r);
-          c.lineTo(x + w, y + h - r); c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-          c.lineTo(x + r, y + h); c.quadraticCurveTo(x, y + h, x, y + h - r);
-          c.lineTo(x, y + r); c.quadraticCurveTo(x, y, x + r, y);
-          c.closePath();
-        }
-        function _truncText(c, text, maxW) {
-          if (c.measureText(text).width <= maxW) return text;
-          let t = text;
-          while (t.length > 1 && c.measureText(t + '\u2026').width > maxW) t = t.slice(0, -1);
-          return t + '\u2026';
-        }
-        function _wrapText(c, text, maxW, maxLines) {
-          if (c.measureText(text).width <= maxW) return [text];
-          // 文字単位ラップ: 行頭禁則（】」）。、など）は前行末に追加して改行
-          const forbiddenLineStart = '）】」』〉》｝)！？。、…‥';
-          const lines = []; let cur = '';
-          for (let j = 0; j < text.length; j++) {
-            const ch = text[j];
-            if (!cur && ch === ' ') continue; // 行頭スペースはスキップ
-            const test = cur + ch;
-            if (c.measureText(test).width > maxW && cur) {
-              if (forbiddenLineStart.indexOf(ch) !== -1) {
-                // 禁則文字は前行に含めてから改行
-                lines.push(cur + ch); cur = '';
-              } else {
-                lines.push(cur); cur = ch;
-              }
-              if (lines.length >= maxLines) { cur = text.slice(j + 1); break; }
-            } else { cur = test; }
-          }
-          if (cur) {
-            const trimmed = cur.trim();
-            if (lines.length < maxLines) lines.push(trimmed);
-            else lines[lines.length - 1] += trimmed;
-          }
-          lines[lines.length - 1] = _truncText(c, lines[lines.length - 1], maxW);
-          return lines;
-        }
-        function _drawLowerThird(avatarImg, snap) {
-          // ADスタイル: 左アクセントバー + 局所背景 + テキストグロー + 2行折り返し
-          const chName   = _ltCh  ? (_ltCh.displayName  || '') : '';
-          const titleStr = _ltVid ? (_ltVid.title || '') : '';
-          if (!chName && !titleStr) return;
-
-          const padX    = Math.round(lW * 0.010);
-          const padBot  = padX;                          // 左と下を同ピクセルに揃える
-          const padV    = Math.round(lH * 0.011);
-          const barW    = Math.round(lW * 0.0025);
-          const barGap  = Math.round(padX * 0.75);
-          const iconSz  = Math.round(lW * 0.028);
-          const iconGap = avatarImg ? Math.round(iconSz + barGap) : 0;
-          const fsSub   = Math.round(lW * 0.009);
-          const fsMai   = Math.round(lW * 0.016);
-          const subGap  = Math.round(fsSub * 0.45);
-          const lineGap = Math.round(fsMai * 0.22);
-
-          // テキスト開始X
-          const textX  = padX + barW + barGap + iconGap;
-          const availW = Math.round(lW * 0.62);
-
-          // タイトル: フォントサイズを縮小しながら全文字が収まるまで試行（最大2行）
-          const fsMaiMin = Math.round(lW * 0.009);
-          let fsMaiActual = fsMai;
-          let titleLines = [];
-          if (titleStr) {
-            while (fsMaiActual >= fsMaiMin) {
-              ctx.font = '900 ' + fsMaiActual + 'px "Segoe UI",sans-serif';
-              const _tl = _wrapText(ctx, titleStr, availW, 2);
-              if (_tl.join(' ') === titleStr) { titleLines = _tl; break; }
-              fsMaiActual--;
-            }
-            // 最小サイズでも入らない場合は最小サイズで2行表示（truncate許容）
-            if (!titleLines.length) {
-              ctx.font = '900 ' + fsMaiMin + 'px "Segoe UI",sans-serif';
-              titleLines = _wrapText(ctx, titleStr, availW, 2);
-              fsMaiActual = fsMaiMin;
-            }
-          }
-
-          // 実際のテキスト幅を計測して blockW を決定
-          let actualTextW = 0;
-          if (chName) {
-            ctx.font = '600 ' + fsSub + 'px "Segoe UI",sans-serif';
-            actualTextW = Math.max(actualTextW, ctx.measureText(chName).width);
-          }
-          if (titleLines.length) {
-            ctx.font = '900 ' + fsMaiActual + 'px "Segoe UI",sans-serif';
-            titleLines.forEach(function(line) {
-              actualTextW = Math.max(actualTextW, ctx.measureText(line).width);
-            });
-          }
-          const blockW = textX + Math.ceil(actualTextW) + Math.round(padX * 1.8);
-
-          // ブロック全体の高さ計算
-          // padV * 2 に加えてベースライン下のディセンダー分を加算
-          const descend = Math.round(fsMaiActual * 0.25);
-          const subH   = chName   ? fsSub + subGap : 0;
-          const mainH  = titleLines.length * fsMaiActual + Math.max(0, titleLines.length - 1) * lineGap;
-          const blockH = subH + mainH + padV * 2 + descend;
-
-          // 左下マージン付き配置
-          const bx = padX;
-          const by = lH - padBot - blockH;
-
-          // --- 背景: 元画像ブラー + 右端フェード ---
-          // offscreen に描いて destination-out でブラーごと右端をフェードアウト
-          const blurPx  = Math.round(lW * 0.0022);
-          const fadeExt = Math.round(lW * 0.08);
-          const wbCvs   = document.createElement('canvas');
-          wbCvs.width = lW; wbCvs.height = lH;
-          const wbCtx   = wbCvs.getContext('2d');
-          wbCtx.save();
-          wbCtx.beginPath();
-          wbCtx.rect(bx, by, blockW + fadeExt, blockH);
-          wbCtx.clip();
-          wbCtx.filter = 'blur(' + blurPx + 'px)';
-          wbCtx.drawImage(snap, 0, 0, lW, lH);
-          wbCtx.filter = 'none';
-          const bgGrd = wbCtx.createLinearGradient(bx, 0, bx + blockW + fadeExt, 0);
-          bgGrd.addColorStop(0,    'rgba(0,0,0,0.28)');
-          bgGrd.addColorStop(0.86, 'rgba(0,0,0,0.20)');
-          bgGrd.addColorStop(1,    'rgba(0,0,0,0)');
-          wbCtx.fillStyle = bgGrd;
-          wbCtx.fillRect(bx, by, blockW + fadeExt, blockH);
-          const fadeStart = bx + blockW * 0.82;
-          const fadeGrd   = wbCtx.createLinearGradient(fadeStart, 0, bx + blockW + fadeExt, 0);
-          fadeGrd.addColorStop(0, 'rgba(0,0,0,0)');
-          fadeGrd.addColorStop(1, 'rgba(0,0,0,1)');
-          wbCtx.globalCompositeOperation = 'destination-out';
-          wbCtx.fillStyle = fadeGrd;
-          wbCtx.fillRect(fadeStart, by, blockW * 0.18 + fadeExt, blockH);
-          wbCtx.restore();
-          ctx.drawImage(wbCvs, 0, 0);
-
-          // --- 左アクセントバー ---
-          ctx.save();
-          ctx.fillStyle = _reactionsPinColor || '#ec4899';
-          ctx.fillRect(bx, by, barW, blockH);
-          ctx.restore();
-
-          // --- アバター ---
-          if (avatarImg) {
-            const ax = bx + barW + barGap + iconSz / 2;
-            const ay = by + blockH / 2;
-            ctx.save();
-            ctx.beginPath();
-            ctx.arc(ax, ay, iconSz / 2, 0, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(255,255,255,0.80)';
-            ctx.lineWidth   = Math.round(lW * 0.002);
-            ctx.stroke();
-            ctx.clip();
-            ctx.drawImage(avatarImg, ax - iconSz / 2, ay - iconSz / 2, iconSz, iconSz);
-            ctx.restore();
-          }
-
-          // --- テキスト ---
-          ctx.save();
-          let tY = by + padV;
-
-          // チャンネル名 (sub)
-          if (chName) {
-            ctx.font = '600 ' + fsSub + 'px "Segoe UI",sans-serif';
-            ctx.fillStyle = 'rgba(255,255,255,0.72)';
-            const subText = _truncText(ctx, chName, availW);
-            const subY = tY + fsSub;
-            // グロー
-            ctx.shadowColor = 'rgba(200,230,255,0.65)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 0;
-            ctx.fillText(subText, textX, subY);
-            // シェード
-            ctx.shadowColor = 'rgba(0,0,0,0.96)'; ctx.shadowBlur = 9; ctx.shadowOffsetY = 2;
-            ctx.fillText(subText, textX, subY);
-            // クリーンフィル
-            ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-            ctx.fillText(subText, textX, subY);
-            tY += fsSub + subGap;
-          }
-
-          // タイトル (main)
-          ctx.font = '900 ' + fsMaiActual + 'px "Segoe UI",sans-serif';
-          ctx.fillStyle = 'rgba(255,255,255,0.97)';
-          titleLines.forEach(function(line, i) {
-            const yPos = tY + fsMaiActual + i * (fsMaiActual + lineGap);
-            // グロー
-            ctx.shadowColor = 'rgba(200,230,255,0.65)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 0;
-            ctx.fillText(line, textX, yPos);
-            // シェード
-            ctx.shadowColor = 'rgba(0,0,0,0.96)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 3;
-            ctx.fillText(line, textX, yPos);
-            // クリーンフィル
-            ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-            ctx.fillText(line, textX, yPos);
-          });
-
-          ctx.restore();
-        }
-
-        function _finishExport(avatarImg) {
-          // ピンを含む描画済み状態をスナップ → ブラー背景に使う
-          const snap = document.createElement('canvas');
-          snap.width = lW; snap.height = lH;
-          snap.getContext('2d').drawImage(canvas, 0, 0);
-          _drawLowerThird(avatarImg, snap);
-          canvas.toBlob(function(blob) {
-            const url = URL.createObjectURL(blob);
-            const _dlSanitize = function(s) { return s.replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 60); };
-            const _dlChName  = _ltCh  ? (_ltCh.displayName  || '') : '';
-            const _dlTitle   = _ltVid ? (_ltVid.title || '') : '';
-            const _dlName = [_dlChName, _dlTitle].filter(Boolean).map(_dlSanitize).join(' - ') || (_reactionsCurrentVideoId || 'screenshot');
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = _dlName + '.png';
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            setTimeout(function() { URL.revokeObjectURL(url); }, 10000);
-          }, 'image/png');
-        }
-
-        if (_ltCh && _ltCh.avatar) {
-          const avImg = new Image();
-          avImg.crossOrigin = 'anonymous';
-          avImg.onload  = function() { _finishExport(avImg); };
-          avImg.onerror = function() { _finishExport(null); };
-          avImg.src = _ltCh.avatar;
-        } else {
-          _finishExport(null);
-        }
-      };
-      tmp.src = blobUrl;
-    }
-
-    fetch(rsImg.src)
-      .then(function(r) { return r.blob(); })
-      .then(function(blob) { _compositeAndExport(URL.createObjectURL(blob)); })
-      .catch(function() { _compositeAndExport(rsImg.src); });
-  });
-
-  // ---- シアターモード: プレイリストを非表示 ----
-  // margin-right: -400px と transform: translateX(100%) を同時アニメーション
-  // → 画像拡大とスライドが同時、かつ playlist 内部レイアウトは 400px 固定 (リフロー不要)
-  function _setTheater(enable) {
-    const rsScreen = document.getElementById('reactionScreen');
-    rsScreen.classList.toggle('rs-theater-active', enable);
-    theaterBtn.innerHTML = enable
-      ? '<i data-lucide="panel-right-open"></i>'
-      : '<i data-lucide="panel-right-close"></i>';
-    theaterBtn.title = typeof t === 'function'
-      ? t(enable ? 'react-theater-close' : 'react-theater-open')
-      : (enable ? 'プレイリストを表示' : 'シアターモード');
-    if (window.lucide) lucide.createIcons();
-  }
-  theaterBtn.addEventListener('click', function(e) {
-    e.stopPropagation();
-    const rsScreen = document.getElementById('reactionScreen');
-    _setTheater(!rsScreen.classList.contains('rs-theater-active'));
-  });
-
-  // ---- フルスクリーン ----
-  fullscreenBtn.addEventListener('click', function(e) {
-    e.stopPropagation();
-    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-      const req = imgWrap.requestFullscreen || imgWrap.webkitRequestFullscreen;
-      if (req) req.call(imgWrap);
-    } else {
-      const ex = document.exitFullscreen || document.webkitExitFullscreen;
-      if (ex) ex.call(document);
-    }
-  });
-  function onFullscreenChange() {
-    const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
-    fullscreenBtn.classList.toggle('active', isFs);
-    if (!isFs) { imgWrap.classList.remove('fs-idle'); clearTimeout(_fsIdleTimer); }
-  }
-  document.addEventListener('fullscreenchange', onFullscreenChange);
-  document.addEventListener('webkitfullscreenchange', onFullscreenChange);
-
-  imgWrap.addEventListener('mousemove', function() {
-    if (document.fullscreenElement === imgWrap || document.webkitFullscreenElement === imgWrap) {
-      imgWrap.classList.remove('fs-idle');
-      clearTimeout(_fsIdleTimer);
-      _fsIdleTimer = setTimeout(function() {
-        if (document.fullscreenElement === imgWrap || document.webkitFullscreenElement === imgWrap) {
-          imgWrap.classList.add('fs-idle');
-        }
-      }, 3000);
-    }
-  });
-})();
-
+initSidebarResize();
+initReactionsTransport();
 init();

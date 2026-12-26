@@ -2,6 +2,7 @@ import { state, LS_SORT } from './state.js';
 import { filteredVideos } from './storage.js';
 import { formatDuration } from './format.js';
 import { getRating } from './rating.js';
+import { destroyDepthGallery } from './depth-gallery.js';
 
 // --- 一覧状態 ---
 let _listMode = localStorage.getItem('thumb-list-mode') || 'grid';
@@ -21,7 +22,6 @@ let _buildVideoMeta;
 let _buildPinDot;
 let _openModalReactions;
 let _getI18nDicts;
-let _destroyDepthGallery;
 
 export function configureListView(config) {
   _rebuildRatingRankMap = config.rebuildRatingRankMap;
@@ -30,7 +30,6 @@ export function configureListView(config) {
   _buildPinDot = config.buildPinDot;
   _openModalReactions = config.openModalReactions;
   _getI18nDicts = config.getI18nDicts;
-  _destroyDepthGallery = config.destroyDepthGallery;
 }
 
 export function getListMode() {
@@ -103,7 +102,7 @@ export function renderList() {
   _rebuildRatingRankMap();
   const _listViewBar = document.getElementById('listViewBar');
   // depth以外のモードに切り替わったときはdepthを破棄
-  if (_destroyDepthGallery) _destroyDepthGallery();
+  destroyDepthGallery();
   if (_listMode === 'grid') { _renderGrid(); return; }
   // ギャラリーモード
   const grid = document.getElementById('listGrid');

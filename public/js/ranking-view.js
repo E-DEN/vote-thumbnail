@@ -3,6 +3,7 @@ import { state } from './state.js';
 import { filteredVideos, loadVideosForChannel } from './storage.js';
 import { formatViews, formatRelTime } from './format.js';
 import { getRating, getRd, getWins, getBattles } from './rating.js';
+import { initDepthGallery, destroyDepthGallery, setDepthLabelMode } from './depth-gallery.js';
 
 // --- ランキング状態 ---
 let _rankMode = localStorage.getItem('thumb-rank-mode') || 'list'; // 'list' | 'depth'
@@ -16,8 +17,6 @@ let _buildPinDot;
 let _renderEmptyCat;
 let _rebuildRatingRankMap;
 let _openModalReactions;
-let initDepthGallery;
-let destroyDepthGallery;
 
 export function configureRankingView(config) {
   _buildVideoMeta = config.buildVideoMeta;
@@ -25,8 +24,6 @@ export function configureRankingView(config) {
   _renderEmptyCat = config.renderEmptyCat;
   _rebuildRatingRankMap = config.rebuildRatingRankMap;
   _openModalReactions = config.openModalReactions;
-  initDepthGallery = config.initDepthGallery;
-  destroyDepthGallery = config.destroyDepthGallery;
 }
 
 export function getRankMode() {
@@ -98,7 +95,7 @@ export function renderRanking() {
     _renderRankingDepth();
     return;
   }
-  if (typeof destroyDepthGallery === 'function') destroyDepthGallery();
+  destroyDepthGallery();
   if (_rs) _rs.classList.remove('depth-mode');
   _rebuildRatingRankMap();
   const pool = filteredVideos();
@@ -123,7 +120,6 @@ export function renderRanking() {
 
 // ランキング画面のデプスギャラリーモード
 export function _renderRankingDepth() {
-  if (typeof initDepthGallery !== 'function') return;
   const pool = filteredVideos().slice().sort(function(a, b) { return getRating(b.id) - getRating(a.id); });
   const limited = pool.slice(0, Math.min(RANK_MAX, pool.length));
   if (!limited.length) return;
@@ -141,10 +137,10 @@ export function _renderRankingDepth() {
   const ch = state.channels[state.currentChannelKey];
   const channelTitle = ch ? (ch.name || ch.title || '') : '';
   const rankingScreen = document.getElementById('rankingScreen');
-  initDepthGallery(withStats, channelTitle, rankingScreen, _depthScrollSaved);
+  initDepthGallery(withStats, channelTitle, rankingScreen, _depthScrollSaved, _openModalReactions);
   _depthScrollSaved = 0;
   // ラベルモードは follow 固定
-  if (typeof window.setDepthLabelMode === 'function') window.setDepthLabelMode('follow');
+  setDepthLabelMode('follow');
 }
 
 // --- 最高レート動画ヘルパー ---

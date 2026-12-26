@@ -40,6 +40,7 @@ let _progressThumb;
 let _holoOverlay = null;
 let _holoDepth   = 0;
 let _dgResizeObserver = null;
+let _onOpenVideo = null;
 
 let _labelMode = 'follow';
 let _flFadeTimer = null;
@@ -529,7 +530,7 @@ function _bindEvents() {
     const rect = c.el.getBoundingClientRect();
     if (e.clientX < rect.left || e.clientX > rect.right ||
         e.clientY < rect.top  || e.clientY > rect.bottom) return;
-    window.openModalReactions(c.video);
+    if (_onOpenVideo) _onOpenVideo(c.video);
   };
   _overlay.addEventListener('click', _onClick);
   document.addEventListener('keydown',    _onKeyDown);
@@ -548,7 +549,9 @@ function _unbindEvents() {
 }
 
 // --- 公開 API ---
-export function initDepthGallery(videos, channelTitle, container, resumeScroll) {
+// onOpenVideo(video): カードをクリックしたときに呼ばれる
+export function initDepthGallery(videos, channelTitle, container, resumeScroll, onOpenVideo) {
+  _onOpenVideo = onOpenVideo || null;
   // 前回のRAF・イベントを必ず破棄してからやり直す
   _active = false;
   if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }

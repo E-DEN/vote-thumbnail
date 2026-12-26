@@ -129,6 +129,8 @@ wrangler secret put ALLOWED_ORIGIN   # 本番ドメイン（例: https://example
 - `//` の後にスペース1個
 - 連続空行は最大1行（2行以上禁止）
 - `var` 禁止（`const` / `let` のみ）
+- 暗黙のグローバル参照禁止。他ファイルの関数・変数は `import` する（`window` 公開や `typeof` でのグローバル判定は使わない）
+- `npx eslint public` が警告 0 件で通ること（`no-undef` / `no-unused-vars` を含む）
 - ソースコードに絵文字禁止（i18n 文字列も含む）
 
 ### HTML
