@@ -149,7 +149,7 @@ async function addChannel({ request, env, effectiveEnv, ctx, json, err }) {
     // RSS から最新動画を即時保存
     await initChannelVideos(channelId, effectiveEnv);
     // ハンドル・アイコンをバックグラウンドで取得
-    ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(() => {}));
+    ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(e => console.error('[fetchChannelDetails] error', e)));
 
     const channel = { channel_id: channelId, handle: channelId, title, icon_url: '' };
     return json({ ok: true, channel });
@@ -219,7 +219,7 @@ async function addChannel({ request, env, effectiveEnv, ctx, json, err }) {
   // RSS から最新15件を即時取得 → カテゴリ判定・視聴回数取得も同期実行
   const newVideoIds = await initChannelVideos(channelId, effectiveEnv);
   // banner_url をバックグラウンドで取得
-  ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(() => {}));
+  ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(e => console.error('[fetchChannelDetails] error', e)));
 
   const channel = { channel_id: channelId, handle: channelHandle, title, icon_url: iconUrl };
   return json({ ok: true, channel, cached: false, videoCount: newVideoIds.length });
@@ -287,23 +287,20 @@ async function refreshChannel({ env, effectiveEnv, ctx, clientApiKey, rssOnly, j
   // APIキーなし時のみ URL リダイレクト判定を使う
   if (toDetect.length > 0) {
     if (!effectiveEnv.YOUTUBE_API_KEY) await detectShortsCategories(toDetect, effectiveEnv);
-    const detailResult = await fetchVideoDetails(toDetect, effectiveEnv, {
-      updateCategory: !effectiveEnv.YOUTUBE_API_KEY,
-    });
+    const detailResult = await fetchVideoDetails(toDetect, effectiveEnv);
     if (detailResult?.apiKeyError) return apiKeyErrorResponse();
   } else if (clientApiKey) {
     const validResult = await validateApiKey(effectiveEnv);
     if (validResult?.apiKeyError) return apiKeyErrorResponse();
   }
   // banner_url をバックグラウンドで取得
-  ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(() => {}));
+  ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(e => console.error('[fetchChannelDetails] error', e)));
   // 全動画の view_count/duration 更新 + shortCandidates 再判定はバックグラウンドで実行
   // (大量 subrequest が必要なためレスポンスをブロックしない)
   ctx.waitUntil((async () => {
     if (apiAllVideoIds.length > 0) {
       await fetchVideoDetails(apiAllVideoIds, effectiveEnv, {
         hideMissing: true,
-        updateCategory: false,
       }).catch(e => console.error('[bg fetchVideoDetails]', e));
     }
     // APIキーなし時のみ duration<=180 の動画を URL 判定で再確認
@@ -321,6 +318,10 @@ async function refreshChannel({ env, effectiveEnv, ctx, clientApiKey, rssOnly, j
       }
     }
   })());
+  console.log('[refresh]', channelId, JSON.stringify({
+    added, rssStatus, toDetect: toDetect.length,
+    keyMode: clientApiKey ? 'client' : effectiveEnv.YOUTUBE_API_KEY ? 'server' : 'none',
+  }));
   // DB上の総動画数・チャンネル情報を返す
   const countRow = await env.DB.prepare(
     'SELECT COUNT(*) AS cnt FROM videos WHERE channel_id = ?'
@@ -540,7 +541,10 @@ async function fetchChannelDetails(channelId, env) {
   if (!env.YOUTUBE_API_KEY) return;
   const url = `https://www.googleapis.com/youtube/v3/channels?part=brandingSettings%2Csnippet&id=${channelId}&key=${env.YOUTUBE_API_KEY}`;
   const res = await fetch(url);
-  if (!res.ok) return;
+  if (!res.ok) {
+    console.error('[fetchChannelDetails]', await apiErrorSummary(res));
+    return;
+  }
   const data = await res.json();
   const item = data.items?.[0];
   if (!item) return;
@@ -656,7 +660,10 @@ async function _fetchPlaylistVideoIds(playlistId, apiKey) {
       if (pageToken) url += '&pageToken=' + encodeURIComponent(pageToken);
       const res = await fetch(url);
       if (!res.ok) {
-        if (res.status !== 404) fetchError = true; // 404 = プレイリスト存在せず = 正常 (動画なし)
+        if (res.status !== 404) {
+          fetchError = true; // 404 = プレイリスト存在せず = 正常 (動画なし)
+          console.error('[playlistItems]', playlistId.slice(0, 4), await apiErrorSummary(res));
+        }
         break;
       }
       const data = await res.json();
@@ -666,7 +673,10 @@ async function _fetchPlaylistVideoIds(playlistId, apiKey) {
       }
       pageToken = data.nextPageToken ?? '';
     } while (pageToken);
-  } catch { fetchError = true; }
+  } catch (e) {
+    fetchError = true;
+    console.error('[playlistItems] error', e);
+  }
   return { ids, ok: !fetchError };
 }
 
@@ -737,7 +747,8 @@ async function fetchAllVideosViaApi(channelId, env) {
 
   // 既存動画のカテゴリを正規化
   // 1. UUSH/UULV の所属を既存動画にも反映 (誤分類を含めて正規化)
-  const toUpdateCategory = allItems.filter(i => existingIds.has(i.videoId));
+  // 'videos' は書き込まない: UULV への反映は遅れることがあり、判定済みの live を videos に戻してしまうため
+  const toUpdateCategory = allItems.filter(i => existingIds.has(i.videoId) && i.category !== 'videos');
   for (let i = 0; i < toUpdateCategory.length; i += INSERT_BATCH) {
     const chunk = toUpdateCategory.slice(i, i + INSERT_BATCH);
     await env.DB.batch(chunk.map(({ videoId, category }) =>
@@ -789,7 +800,9 @@ async function detectShortsCategories(videoIds, env, { updateDuration = true } =
       } else {
         nonShortsIds.push(videoId);
       }
-    } catch { /* サイレント失敗: 次回アクセス時に再試行 */ }
+    } catch (e) {
+      console.warn('[detectShorts] fetch failed', videoId, e?.message);
+    }
   }));
 
   // Shorts を DB に反映
@@ -813,8 +826,12 @@ async function detectShortsCategories(videoIds, env, { updateDuration = true } =
         for (const item of (data.items ?? [])) {
           categoryMap.set(item.id, isLiveItem(item) ? 'live' : 'videos');
         }
+      } else {
+        console.error('[detectShorts] videos.list', await apiErrorSummary(res));
       }
-    } catch { /* サイレント失敗 */ }
+    } catch (e) {
+      console.error('[detectShorts] videos.list error', e);
+    }
   }
 
   await Promise.allSettled([...categoryMap.entries()].map(([videoId, category]) => {
@@ -842,10 +859,24 @@ function parseISODuration(iso) {
   return (parseInt(m[1] || 0) * 3600) + (parseInt(m[2] || 0) * 60) + parseInt(m[3] || 0);
 }
 
+// API エラーの要約 (キーを含む URL は出力しない)
+async function apiErrorSummary(res) {
+  let detail = '';
+  try {
+    const body = await res.json();
+    detail = body?.error?.errors?.[0]?.reason || body?.error?.status || '';
+    if (body?.error?.message) detail += ' ' + String(body.error.message).slice(0, 120);
+  } catch { /* 本文なし */ }
+  return ('HTTP ' + res.status + ' ' + detail).trim();
+}
+
 async function validateApiKey(env) {
   if (!env.YOUTUBE_API_KEY) return { ok: true };
   const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=${env.YOUTUBE_API_KEY}`);
-  if (res.status === 400 || res.status === 403) return { ok: false, apiKeyError: true };
+  if (res.status === 400 || res.status === 403) {
+    console.error('[validateApiKey]', await apiErrorSummary(res));
+    return { ok: false, apiKeyError: true };
+  }
   return { ok: true };
 }
 
@@ -859,6 +890,7 @@ async function fetchVideoDetails(videoIds, env, { hideMissing = false, updateCat
       const apiUrl = `https://www.googleapis.com/youtube/v3/videos?part=statistics%2CcontentDetails%2Csnippet%2CliveStreamingDetails&id=${chunk.join(',')}&key=${env.YOUTUBE_API_KEY}`;
       const res = await fetch(apiUrl);
       if (!res.ok) {
+        console.error('[fetchVideoDetails]', await apiErrorSummary(res));
         if (res.status === 400 || res.status === 403) return { ok: false, apiKeyError: true };
         continue;
       }
@@ -867,6 +899,7 @@ async function fetchVideoDetails(videoIds, env, { hideMissing = false, updateCat
       if (hideMissing) {
         const missingIds = chunk.filter(videoId => !returnedIds.has(videoId));
         if (missingIds.length > 0) {
+          console.warn('[fetchVideoDetails] hiding videos missing from API response:', missingIds.length);
           const placeholders = missingIds.map(() => '?').join(',');
           await env.DB.prepare(
             `UPDATE videos SET is_hidden = 1 WHERE video_id IN (${placeholders})`
@@ -899,7 +932,9 @@ async function fetchVideoDetails(videoIds, env, { hideMissing = false, updateCat
           `UPDATE videos SET title = ?, thumbnail_url = ?, published_at = ?, view_count = ?, duration = ?, description = ?, tags = ?, scheduled_at = ?${categorySql} WHERE video_id = ?`
         ).bind(title, thumbnailUrl, publishedAt, viewCount, duration, description, tags, scheduledAt, ...categoryParams, item.id).run();
       }
-    } catch { /* API障害時はスキップ */ }
+    } catch (e) {
+      console.error('[fetchVideoDetails] error', e);
+    }
   }
   return { ok: true };
 }

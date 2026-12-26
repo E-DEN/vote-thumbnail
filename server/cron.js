@@ -21,7 +21,11 @@ export default {
       console.log(`[cron] ${ch.channel_id} rss=${rssStatus} added=${added}`);
       if (newVideoIds.length > 0) {
         await detectShortsCategories(newVideoIds, env).catch((e) => console.error(`[cron] detectShorts error:`, e));
-        await fetchVideoDetails(newVideoIds, env).catch((e) => console.error(`[cron] fetchVideoDetails error:`, e));
+        const detail = await fetchVideoDetails(newVideoIds, env).catch((e) => {
+          console.error('[cron] fetchVideoDetails error:', e);
+          return null;
+        });
+        if (detail?.apiKeyError) console.error('[cron] YouTube API key rejected; video details were not updated');
       }
     }
     console.log('[cron] done');
@@ -155,7 +159,10 @@ async function _fetchPlaylistVideoIds(playlistId, apiKey) {
       let url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=${playlistId}&maxResults=50&key=${apiKey}`;
       if (pageToken) url += '&pageToken=' + encodeURIComponent(pageToken);
       const res = await fetch(url);
-      if (!res.ok) break;
+      if (!res.ok) {
+        if (res.status !== 404) console.error('[playlistItems]', playlistId.slice(0, 4), await apiErrorSummary(res));
+        break;
+      }
       const data = await res.json();
       for (const item of (data.items ?? [])) {
         const videoId = item.snippet?.resourceId?.videoId;
@@ -163,7 +170,9 @@ async function _fetchPlaylistVideoIds(playlistId, apiKey) {
       }
       pageToken = data.nextPageToken ?? '';
     } while (pageToken);
-  } catch { /* サイレント失敗 */ }
+  } catch (e) {
+    console.error('[playlistItems] error', e);
+  }
   return ids;
 }
 
@@ -227,31 +236,60 @@ async function fetchAllVideosViaApi(channelId, env) {
 async function detectShortsCategories(videoIds, env, { updateDuration = true } = {}) {
   // 一度に処理する上限 (subrequest制限の考慮: 無料50件/回)
   const batch = videoIds.slice(0, 20);
+
+  // Step 1: Shorts 判定 (URL リダイレクト)
+  const shortsIds   = [];
+  const nonShortsIds = [];
   await Promise.allSettled(batch.map(async videoId => {
     try {
       const r = await fetch(`https://www.youtube.com/shorts/${videoId}`, {
         redirect: 'follow',
         headers: { 'User-Agent': 'Mozilla/5.0' },
       });
-      let category;
       if (r.url.includes('/shorts/')) {
-        category = 'shorts';
+        shortsIds.push(videoId);
       } else {
-        // リダイレクト先の watch ページ HTML でライブ判定
-        const html = await r.text();
-        const isLive = /"isLiveContent":true/.test(html) || /"liveBroadcastDetails"/.test(html);
-        category = isLive ? 'live' : 'videos';
+        nonShortsIds.push(videoId);
       }
-      if (updateDuration) {
-        await env.DB.prepare(
-          'UPDATE videos SET category = ?, duration = -1 WHERE video_id = ?'
-        ).bind(category, videoId).run();
+    } catch (e) {
+      console.warn('[detectShorts] fetch failed', videoId, e?.message);
+    }
+  }));
+
+  // Shorts を DB に反映
+  await Promise.allSettled(shortsIds.map(videoId => {
+    const stmt = updateDuration
+      ? env.DB.prepare('UPDATE videos SET category = ?, duration = -1 WHERE video_id = ?').bind('shorts', videoId)
+      : env.DB.prepare('UPDATE videos SET category = ? WHERE video_id = ?').bind('shorts', videoId);
+    return stmt.run();
+  }));
+
+  if (nonShortsIds.length === 0) return;
+
+  // Step 2: live / videos 判定 (API キーあり時は videos.list、なければ videos に確定)
+  const categoryMap = new Map(nonShortsIds.map(id => [id, 'videos']));
+  if (env.YOUTUBE_API_KEY) {
+    try {
+      const apiUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet%2CliveStreamingDetails&id=${nonShortsIds.join(',')}&key=${env.YOUTUBE_API_KEY}`;
+      const res = await fetch(apiUrl);
+      if (res.ok) {
+        const data = await res.json();
+        for (const item of (data.items ?? [])) {
+          categoryMap.set(item.id, isLiveItem(item) ? 'live' : 'videos');
+        }
       } else {
-        await env.DB.prepare(
-          'UPDATE videos SET category = ? WHERE video_id = ?'
-        ).bind(category, videoId).run();
+        console.error('[detectShorts] videos.list', await apiErrorSummary(res));
       }
-    } catch { /* サイレント失敗: 次回アクセス時に再試行 */ }
+    } catch (e) {
+      console.error('[detectShorts] videos.list error', e);
+    }
+  }
+
+  await Promise.allSettled([...categoryMap.entries()].map(([videoId, category]) => {
+    const stmt = updateDuration
+      ? env.DB.prepare('UPDATE videos SET category = ?, duration = -1 WHERE video_id = ?').bind(category, videoId)
+      : env.DB.prepare('UPDATE videos SET category = ? WHERE video_id = ?').bind(category, videoId);
+    return stmt.run();
   }));
 }
 
@@ -259,6 +297,12 @@ async function detectShortsCategories(videoIds, env, { updateDuration = true } =
 // YouTube Data API v3 で視聴回数・再生時間を取得して DB に保存
 // YOUTUBE_API_KEY が未設定の場合は無音でスキップ
 // ---------------------------------------------------------------------------
+// lbc='none' でも liveStreamingDetails が存在すれば完了済みライブと判定する
+function isLiveItem(item) {
+  const lbc = item.snippet?.liveBroadcastContent ?? 'none';
+  return lbc === 'live' || lbc === 'upcoming' || !!item.liveStreamingDetails;
+}
+
 function parseISODuration(iso) {
   // PT1H2M3S / PT30S / PT5M などを秒に変換
   const m = (iso || '').match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
@@ -266,10 +310,24 @@ function parseISODuration(iso) {
   return (parseInt(m[1] || 0) * 3600) + (parseInt(m[2] || 0) * 60) + parseInt(m[3] || 0);
 }
 
+// API エラーの要約 (キーを含む URL は出力しない)
+async function apiErrorSummary(res) {
+  let detail = '';
+  try {
+    const body = await res.json();
+    detail = body?.error?.errors?.[0]?.reason || body?.error?.status || '';
+    if (body?.error?.message) detail += ' ' + String(body.error.message).slice(0, 120);
+  } catch { /* 本文なし */ }
+  return ('HTTP ' + res.status + ' ' + detail).trim();
+}
+
 async function validateApiKey(env) {
   if (!env.YOUTUBE_API_KEY) return { ok: true };
   const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=${env.YOUTUBE_API_KEY}`);
-  if (res.status === 400 || res.status === 403) return { ok: false, apiKeyError: true };
+  if (res.status === 400 || res.status === 403) {
+    console.error('[validateApiKey]', await apiErrorSummary(res));
+    return { ok: false, apiKeyError: true };
+  }
   return { ok: true };
 }
 
@@ -283,6 +341,7 @@ async function fetchVideoDetails(videoIds, env) {
       const apiUrl = `https://www.googleapis.com/youtube/v3/videos?part=statistics%2CcontentDetails%2Csnippet%2CliveStreamingDetails&id=${chunk.join(',')}&key=${env.YOUTUBE_API_KEY}`;
       const res = await fetch(apiUrl);
       if (!res.ok) {
+        console.error('[fetchVideoDetails]', await apiErrorSummary(res));
         if (res.status === 400 || res.status === 403) return { ok: false, apiKeyError: true };
         continue;
       }
@@ -312,7 +371,9 @@ async function fetchVideoDetails(videoIds, env) {
           ).bind(title, thumbnailUrl, description, publishedAt, viewCount, duration, item.id).run();
         }
       }
-    } catch { /* API障害時はスキップ */ }
+    } catch (e) {
+      console.error('[fetchVideoDetails] error', e);
+    }
   }
   return { ok: true };
 }
@@ -326,7 +387,10 @@ async function fetchChannelDetails(channelId, env) {
   try {
     const url = `https://www.googleapis.com/youtube/v3/channels?part=brandingSettings%2Csnippet&id=${channelId}&key=${env.YOUTUBE_API_KEY}`;
     const res = await fetch(url);
-    if (!res.ok) return;
+    if (!res.ok) {
+      console.error('[fetchChannelDetails]', await apiErrorSummary(res));
+      return;
+    }
     const data = await res.json();
     const item = data.items?.[0];
     if (!item) return;
@@ -342,5 +406,7 @@ async function fetchChannelDetails(channelId, env) {
     await env.DB.prepare(
       `UPDATE channels SET ${updates.join(', ')} WHERE channel_id = ?`
     ).bind(...binds).run();
-  } catch { /* サイレント失敗 */ }
+  } catch (e) {
+    console.error('[fetchChannelDetails] error', e);
+  }
 }
