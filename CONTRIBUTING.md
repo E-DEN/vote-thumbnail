@@ -14,7 +14,7 @@ vote-thumbnail/
 │       ├── i18n.js     # 翻訳エンジン（registerLang / t / applyLang）
 │       └── lang.js     # 言語切り替え UI・外部言語インポート
 ├── server/
-│   └── index.js        # Cloudflare Worker エントリーポイント（API + Cron）
+│   └── cron.js         # Cron Worker（RSS ポーリング。デプロイ: npx wrangler deploy -c wrangler-cron.toml）
 ├── db/
 │   ├── schema.sql      # テーブル定義
 │   ├── seed.sql        # モックデータ（ローカル開発用）
