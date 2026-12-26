@@ -1,4 +1,4 @@
-﻿# Contributing to vote-thumbnail
+# Contributing to vote-thumbnail
 
 ## アーキテクチャ概要
 
@@ -40,11 +40,23 @@ vote-thumbnail/
 
 ```bash
 git checkout main
-git merge develop
+git merge develop --ff-only
 git push origin main
 git checkout develop
 git push origin develop
 ```
+
+**本番反映に Pull Request は使わない。**
+上記のとおり `develop` を `main` へ fast-forward でマージして push する。
+
+- `git push origin develop:main` のように、現在のブランチ以外から
+  `main` へ push すると `pre-push` フックが拒否する。
+  拒否されたときはフックが案内するコマンドに従う。PR で回避しない。
+  - 案内されるコマンド:
+    `git checkout main && git merge develop --ff-only && git push origin main`
+- cron Worker（`server/cron.js`）は `main` へのマージでは更新されない。
+  変更したときは `npx wrangler deploy -c wrangler-cron.toml` で別途デプロイする。
+- PR #1 は誤って作成・マージしたもので、運用の前例ではない。
 
 ---
 
