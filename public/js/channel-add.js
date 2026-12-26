@@ -1,3 +1,4 @@
+import { pickDominantCategory } from './video-sort.js';
 import { t } from './i18n.js';
 import { state, LS_CAT } from './state.js';
 import { saveChannels, fetchChannelVideos } from './storage.js';
@@ -125,9 +126,7 @@ export async function addChannelFromSidebarInput() {
     await selectChannel(ch.channel_id);
     // チャンネル追加後: 最多カテゴリに強制切り替え
     if (state.allVideos.length) {
-      const _ac = { videos: 0, shorts: 0, live: 0 };
-      state.allVideos.forEach(function(v) { if (_ac[v.category] !== undefined) _ac[v.category]++; });
-      state.currentCat = ['live','shorts','videos'].reduce(function(a, b) { return _ac[b] > _ac[a] ? b : a; });
+      state.currentCat = pickDominantCategory(state.allVideos);
       localStorage.setItem(LS_CAT, state.currentCat);
       document.querySelectorAll('.cat-seg-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.cat === state.currentCat); });
       renderCurrentView();
@@ -138,9 +137,7 @@ export async function addChannelFromSidebarInput() {
         const count = await importAllChannelVideos(ch.channel_id, msg => { showToast(msg, 'loading'); });
         state.allVideos = await fetchChannelVideos(ch.channel_id);
         // 全件取得後も最多カテゴリを維持
-        const _ac2 = { videos: 0, shorts: 0, live: 0 };
-        state.allVideos.forEach(function(v) { if (_ac2[v.category] !== undefined) _ac2[v.category]++; });
-        state.currentCat = ['live','shorts','videos'].reduce(function(a, b) { return _ac2[b] > _ac2[a] ? b : a; });
+        state.currentCat = pickDominantCategory(state.allVideos);
         localStorage.setItem(LS_CAT, state.currentCat);
         document.querySelectorAll('.cat-seg-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.cat === state.currentCat); });
         renderCurrentView();

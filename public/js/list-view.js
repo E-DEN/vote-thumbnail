@@ -1,7 +1,7 @@
 import { state, LS_SORT } from './state.js';
 import { filteredVideos } from './storage.js';
 import { formatDuration } from './format.js';
-import { getRating } from './rating.js';
+import { sortVideos } from './video-sort.js';
 import { destroyDepthGallery } from './depth-gallery.js';
 
 // --- 一覧状態 ---
@@ -150,25 +150,7 @@ export function renderList() {
 
 // 全カテゴリ共通: ソート済み全件プールを構築する
 export function _buildSortedPool() {
-  const pool = filteredVideos().slice();
-  const asc = (_sortDir === 'asc');
-  if (_listSortOrder === 'date') {
-    pool.sort(function(a, b) {
-      const cmp = (b.publishedAt || '') < (a.publishedAt || '') ? -1 : 1;
-      return asc ? -cmp : cmp;
-    });
-  } else if (_listSortOrder === 'views') {
-    pool.sort(function(a, b) {
-      const cmp = (b.viewCount || 0) - (a.viewCount || 0);
-      return asc ? -cmp : cmp;
-    });
-  } else if (_listSortOrder === 'rating') {
-    pool.sort(function(a, b) {
-      const cmp = getRating(b.id) - getRating(a.id);
-      return asc ? -cmp : cmp;
-    });
-  }
-  return pool;
+  return sortVideos(filteredVideos(), _listSortOrder, _sortDir);
 }
 
 // 全カテゴリ共通: 次ページ分のセルをグリッドに追記する

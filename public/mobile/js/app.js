@@ -1,5 +1,6 @@
 // mobile/js/app.js
 // モバイル専用アプリケーションロジック
+import { pickDominantCategory, sortVideos } from '../../js/video-sort.js';
 import { t, applyLang } from '../../js/i18n.js';
 import { state, LS_CAT, LS_SORT, LS_CHANNELS, LS_API_KEY, LS_RSS_ONLY, LS_SIDEBAR_ORDER, WASHOKU_PALETTE } from '../../js/state.js';
 import { loadRating, applyVoteLocal, syncVoteToServer, getVotePair, setVotePair, pickPair, _playedPairs, _pairKey, getRating, getWins, getBattles } from '../../js/rating.js';
@@ -68,11 +69,8 @@ async function selectChannel(key) {
   }
 
   // 現在カテゴリに動画がなければ有効なカテゴリに切り替え
-  const counts = { videos: 0, shorts: 0, live: 0 };
-  state.allVideos.forEach(v => { if (counts[v.category] !== undefined) counts[v.category]++; });
-  if (!counts[state.currentCat]) {
-    state.currentCat = counts.live >= counts.videos && counts.live >= counts.shorts ? 'live'
-               : counts.shorts > counts.videos ? 'shorts' : 'videos';
+  if (!state.allVideos.some(v => v.category === state.currentCat)) {
+    state.currentCat = pickDominantCategory(state.allVideos);
     localStorage.setItem(LS_CAT, state.currentCat);
   }
 
@@ -1649,17 +1647,7 @@ function renderList() {
 function _buildListPool() {
   const sort = localStorage.getItem(LS_SORT) || 'rating';
   const dir  = localStorage.getItem(LS_LIST_SORT_DIR) || 'desc';
-  const pool = filteredVideos().slice();
-  if (sort === 'date') {
-    pool.sort((a, b) => (b.publishedAt || '') < (a.publishedAt || '') ? -1 : 1);
-  } else if (sort === 'rating') {
-    pool.sort((a, b) => getRating(b.id) - getRating(a.id));
-  } else {
-    // views (デフォルト)
-    pool.sort((a, b) => (b.viewCount || 0) - (a.viewCount || 0));
-  }
-  if (dir === 'asc') pool.reverse();
-  return pool;
+  return sortVideos(filteredVideos(), sort === 'date' || sort === 'rating' ? sort : 'views', dir);
 }
 
 function _appendListPage() {

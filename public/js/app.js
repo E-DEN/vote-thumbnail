@@ -1,3 +1,4 @@
+import { pickDominantCategory } from './video-sort.js';
 import { initViewControls } from './view-controls.js';
 import { initReactionsControls } from './reactions-controls.js';
 import { initNavigation } from './navigation.js';
@@ -153,12 +154,9 @@ async function selectChannel(key) {
     state.allVideos = videos;
     await loadMyPins();
     if (selectionId !== _channelSelectionId || state.currentChannelKey !== key) return;
-    const counts = { videos: 0, shorts: 0, live: 0 };
-    state.allVideos.forEach(v => { if (counts[v.category] !== undefined) counts[v.category]++; });
     // state.currentCat を維持。ただし現在のカテゴリに動画が 0 件なら有効なカテゴリに切り替え
-    if (!counts[state.currentCat]) {
-      state.currentCat = counts.live >= counts.videos && counts.live >= counts.shorts ? 'live'
-                 : counts.shorts > counts.videos ? 'shorts' : 'videos';
+    if (!state.allVideos.some(v => v.category === state.currentCat)) {
+      state.currentCat = pickDominantCategory(state.allVideos);
       localStorage.setItem(LS_CAT, state.currentCat);
     }
     document.querySelectorAll('.cat-seg-btn').forEach(b => {

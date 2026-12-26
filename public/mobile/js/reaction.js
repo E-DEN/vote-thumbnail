@@ -5,11 +5,11 @@ const _M_PLACEHOLDER_SVG_MONITOR = '<svg viewBox="0 0 24 24" fill="none" stroke=
 function _mRsPlaceholderHtml(text) {
   return _M_PLACEHOLDER_SVG_MONITOR + '<p>' + text + '</p>';
 }
+import { sortVideos } from '../../js/video-sort.js';
 import { t } from '../../js/i18n.js';
 import { PIN_PALETTES, PIN_DROP_HEIGHT, PIN_DROP_SPEED, PIN_FADE_IN_FRAC, pinColorFromDensity, pinComputeKde, pinBuildPlaced, pinMakeElement, pinFillDummy } from '../../js/reactions-utils.js';
 import { state } from '../../js/state.js';
 import { filteredVideos } from '../../js/storage.js';
-import { getRating } from '../../js/rating.js';
 import { formatViewsShort, formatRelTime } from '../../js/format.js';
 import { _suppressHistory } from './shared-state.js';
 import { _M_SVG_EYE, _M_SVG_CLK, _M_SVG_PIN, _M_SVG_FULLSCREEN, _M_SVG_FULLSCREEN_EXIT, _mBuildMeta, _mBuildPinDot } from './ui-helpers.js';
@@ -767,25 +767,7 @@ function _mRsStartPlayback(dropPin) {
 // --- プレイリスト用ソーチE---
 
 function _mRsBuildSortedPool() {
-  const pool = filteredVideos().slice();
-  const asc = _mRsSortDir === 'asc';
-  if (_mRsSortOrder === 'date') {
-    pool.sort((a, b) => asc
-      ? ((a.publishedAt || '') < (b.publishedAt || '') ? -1 : 1)
-      : ((b.publishedAt || '') > (a.publishedAt || '') ? 1 : -1)
-    );
-  } else if (_mRsSortOrder === 'views') {
-    pool.sort((a, b) => asc
-      ? (a.viewCount || 0) - (b.viewCount || 0)
-      : (b.viewCount || 0) - (a.viewCount || 0)
-    );
-  } else if (_mRsSortOrder === 'rating') {
-    pool.sort((a, b) => asc
-      ? getRating(a.id) - getRating(b.id)
-      : getRating(b.id) - getRating(a.id)
-    );
-  }
-  return pool;
+  return sortVideos(filteredVideos(), _mRsSortOrder, _mRsSortDir);
 }
 
 function _mRsUpdateSortUI() {

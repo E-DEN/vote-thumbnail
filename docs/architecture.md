@@ -33,6 +33,7 @@
 | `public/js/storage.js` | 70 | channels/videos の LS 保存、API→フロント変換、`filteredVideos` | 共通 |
 | `public/js/channel.js` | 48 | APIキー・RSS Only 取得、`channelKeyFromInput` | 共通 |
 | `public/js/rating.js` | 195 | Glicko-2・投票ペア管理 | 共通 |
+| `public/js/video-sort.js` | 35 | `pickDominantCategory` / `sortVideos`（PC・モバイル共通のカテゴリ選択とソート） | 共通 |
 | `public/js/format.js` | 96 | 数値/時間/概要欄フォーマット | 共通 |
 | `public/js/reactions-utils.js` | 229 | ReactionPin の KDE・クラスタ・ピン DOM 生成 | 共通 |
 | `public/js/i18n.js` / `lang.js` | 586 / 231 | 翻訳（`t` / `applyLang` は ES module として import する） | 共通（`lang.js` は PC 専用） |
@@ -75,8 +76,8 @@
 
 | # | ロジック | PC | Mobile | 備考 |
 | --- | --- | --- | --- |
-| 1 | **最多カテゴリ選択** | `selectChannel` / `addChannelFromSidebarInput`（2 箇所コピペ） | `selectChannel` | 純関数 `pickDominantCategory(videos)` を `storage.js` へ |
-| 2 | **ソート済みプール構築** | `_buildSortedPool` | `_buildListPool` / `_mRsBuildSortedPool` | 3 実装。`sortVideos(pool, key, dir)` を `storage.js` へ |
+| 1 | **最多カテゴリ選択** | `selectChannel` / `addChannelFromSidebarInput` | `selectChannel` | **共通化済み**（`video-sort.js` の `pickDominantCategory`。同数時は live > videos > shorts） |
+| 2 | **ソート済みプール構築** | `_buildSortedPool` | `_buildListPool` / `_mRsBuildSortedPool` | **共通化済み**（`video-sort.js` の `sortVideos`） |
 | 3 | サイドバー順序 LS | `sidebar-order.js` | `sidebar-order.js` | **共通化済み** |
 | 4 | ハッシュ build/parse | `router.js` | `router.js` | **共通化済み**（形式差は別 export） |
 | 5 | 共有リンク import 本体（fetch → ポップアップ → channels 更新 → refresh ループ） | `share.js` | `_mImportFromShareCode` | PC 抽出済み。Mobile 共通化は Phase 2 |
