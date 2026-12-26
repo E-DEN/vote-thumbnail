@@ -147,21 +147,44 @@ header {
   position: relative;
 }
 .sidebar-resize-handle {
+  width: 0;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 20;
+  touch-action: none;
+}
+/* 掴める範囲は 6px、見えるハイライトはその中央の 4px */
+.sidebar-resize-handle::before {
+  content: '';
   position: absolute;
   top: 0;
-  right: -3px;
+  bottom: 0;
+  left: -3px;
   width: 6px;
-  height: 100%;
-  cursor: col-resize;
-  z-index: 10;
+  cursor: ew-resize;
+}
+.sidebar-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -2px;
+  width: 4px;
   background: transparent;
-  transition: background 0.15s;
-}
-.sidebar-resize-handle:hover,
-.sidebar-resize-handle.dragging {
-  background: var(--accent);
   opacity: 0.5;
+  pointer-events: none;
+  transition: background 0.1s ease-out;
 }
+/* カーソルはすぐ ↔ になり、ハイライトは少し間をおいて出す。離したときとドラッグ中は即時 */
+.sidebar-resize-handle:hover::after {
+  background: var(--accent);
+  transition: background 0.1s ease-out 0.3s;
+}
+.sidebar-resize-handle.dragging::after {
+  background: var(--accent);
+  transition: none;
+}
+body.sidebar-resizing { cursor: ew-resize; user-select: none; }
 .sidebar-search-wrap {
   display: flex;
   align-items: center;

@@ -1492,6 +1492,8 @@ document.getElementById('catFilter').addEventListener('click', e => {
   const STORAGE_KEY = 'sidebar-width';
   const COMPACT_THRESHOLD = 100;
   const COMPACT_WIDTH = 72;
+  const DEFAULT_WIDTH = 220;
+  const MAX_WIDTH = 400;
   let _lastMX = 0, _lastMY = 0;
   // 常時マウス位置を追跡（DOM再構築後の :hover 再評価に使う）
   document.addEventListener('mousemove', function(e) { _lastMX = e.clientX; _lastMY = e.clientY; }, { passive: true });
@@ -1558,35 +1560,47 @@ document.getElementById('catFilter').addEventListener('click', e => {
     applyCompact(w, false);
   }
 
-  let startX, startW, _rafId = null;
-  handle.addEventListener('mousedown', e => {
+  let startX, startW, curW, _rafId = null;
+  function applyWidth(w) {
+    sidebar.style.width = w + 'px';
+    applyCompact(w, true);
+  }
+  function clampWidth(raw) {
+    const w = raw < COMPACT_THRESHOLD ? COMPACT_WIDTH : raw;
+    return Math.min(MAX_WIDTH, Math.max(COMPACT_WIDTH, Math.round(w)));
+  }
+  handle.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
     e.preventDefault();
     startX = e.clientX;
-    startW = sidebar.offsetWidth;
+    startW = curW = sidebar.offsetWidth;
+    handle.setPointerCapture(e.pointerId);
     handle.classList.add('dragging');
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    document.body.classList.add('sidebar-resizing');
   });
-  function onMove(e) {
-    const clientX = e.clientX;
+  handle.addEventListener('pointermove', e => {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
     _lastMX = e.clientX;
     _lastMY = e.clientY;
+    curW = clampWidth(startW + e.clientX - startX);
     if (_rafId) return;
-    _rafId = requestAnimationFrame(function() {
-      _rafId = null;
-      let w = startW + clientX - startX;
-      if (w < COMPACT_THRESHOLD) w = COMPACT_WIDTH;
-      w = Math.min(400, Math.max(COMPACT_WIDTH, w));
-      sidebar.style.width = w + 'px';
-      applyCompact(w, true);
-    });
-  }
-  function onUp() {
+    _rafId = requestAnimationFrame(function() { _rafId = null; applyWidth(curW); });
+  });
+  function endDrag(e) {
+    if (!handle.hasPointerCapture(e.pointerId)) return;
+    handle.releasePointerCapture(e.pointerId);
+    if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
+    applyWidth(curW);
     handle.classList.remove('dragging');
-    localStorage.setItem(STORAGE_KEY, sidebar.offsetWidth);
-    document.removeEventListener('mousemove', onMove);
-    document.removeEventListener('mouseup', onUp);
+    document.body.classList.remove('sidebar-resizing');
+    localStorage.setItem(STORAGE_KEY, curW);
   }
+  handle.addEventListener('pointerup', endDrag);
+  handle.addEventListener('pointercancel', endDrag);
+  handle.addEventListener('dblclick', function() {
+    applyWidth(DEFAULT_WIDTH);
+    localStorage.removeItem(STORAGE_KEY);
+  });
 })();
 
 // --- リアクションプレイリストリサイズ（無効）---
