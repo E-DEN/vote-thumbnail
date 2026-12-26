@@ -14,6 +14,7 @@ import {
 import { initReactionsTransport } from './reactions-transport.js';
 import { initSidebarResize } from './sidebar-resize.js';
 import { renderEmptyCat } from './empty-state.js';
+import './gallery-parallax.js';
 import { initTitleSearch, resetTitleQuery } from './title-search.js';
 import { state, LS_CAT } from './state.js';
 import { loadRating as loadRatingCore, applyVoteLocal, syncVoteToServer } from './rating.js';

@@ -39,6 +39,7 @@ export default [
         Image: 'readonly',
         Path2D: 'readonly',
         Node: 'readonly',
+        Element: 'readonly',
         CSS: 'readonly',
         CSSAnimation: 'readonly',
         CustomEvent: 'readonly',
