@@ -1867,7 +1867,7 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   display: flex;
   gap: 12px;
   height: 320px;
-  filter: saturate(0.3) brightness(0.45) blur(2px);
+  filter: saturate(0.6) brightness(0.7) blur(1.5px);
   transition: filter 0.5s;
 }
 .gallery-row.inbound {
@@ -1892,8 +1892,9 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   height: 100%;
   object-fit: cover;
   display: block;
-  /* 常時わずかに拡大しておき、ホバー中はカーソルと逆向きにずらす (端が見えない範囲) */
-  transform: scale(1.06) translate3d(calc(var(--px, 0) * -2.5%), calc(var(--py, 0) * -2.5%), 0);
+  /* 常時わずかに拡大しておき、ホバー中はカーソルと逆向きにずらす。
+     ずれ幅は 7px 固定 (大きさで速度が変わらない)。小さいセルだけ余白 (3.5%) に収まるよう頭打ち */
+  transform: scale(1.07) translate3d(calc(var(--px, 0) * -1 * min(7px, 3.4%)), calc(var(--py, 0) * -1 * min(7px, 3.4%)), 0);
   will-change: transform;
   backface-visibility: hidden;
 }
@@ -2109,7 +2110,7 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   cursor: pointer;
   position: relative;
   /* 初期状態: 少し暗く・ぼかし */
-  filter: saturate(0.3) brightness(0.45) blur(2px);
+  filter: saturate(0.6) brightness(0.7) blur(1.5px);
   transition: filter 0.5s, box-shadow 0.3s;
 }
 #listGrid.mode-shorts .gallery-cell--short.inbound {
@@ -2129,7 +2130,7 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   object-fit: cover;
   object-position: center top;
   display: block;
-  transform: scale(1.06) translate3d(calc(var(--px, 0) * -2.5%), calc(var(--py, 0) * -2.5%), 0);
+  transform: scale(1.07) translate3d(calc(var(--px, 0) * -1 * min(7px, 3.4%)), calc(var(--py, 0) * -1 * min(7px, 3.4%)), 0);
   will-change: transform;
   backface-visibility: hidden;
 }
