@@ -14,6 +14,7 @@ import {
 import { initReactionsTransport } from './reactions-transport.js';
 import { initSidebarResize } from './sidebar-resize.js';
 import { renderEmptyCat } from './empty-state.js';
+import { initTitleSearch, resetTitleQuery } from './title-search.js';
 import { state, LS_CAT } from './state.js';
 import { loadRating as loadRatingCore, applyVoteLocal, syncVoteToServer } from './rating.js';
 import { loadChannels, fetchChannelVideos, filteredVideos } from './storage.js';
@@ -120,6 +121,7 @@ async function selectChannel(key) {
   const ch = channels[key];
   if (!ch) return;
   const selectionId = ++_channelSelectionId;
+  resetTitleQuery();
   state.currentChannelKey = key;
   rs.currentVideoId = null;
   _catVideoState = {};  // チャンネルをまたいだ動画状態は無効化
@@ -229,6 +231,10 @@ configureTheme({
 // --- 初期化 ---
 function init() {
   initViewControls();
+  initTitleSearch(() => {
+    if (currentView === 'list') renderList();
+    else if (currentView === 'reaction') renderReactionsPlaylist(rs.currentVideoId);
+  });
 
   initSidebarUi();
 

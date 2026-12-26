@@ -111,6 +111,9 @@ registerLang('ja', '日本語', {
   'cat-shorts': 'ショート',
   'cat-live': 'ライブ',
   'cat-empty': 'このカテゴリには動画がありません。',
+  'search-ph': 'タイトルで絞り込み',
+  'search-clear': '絞り込みを解除',
+  'search-no-match': '該当する動画がありません。',
   // ウェルカム
   'welcome-add': 'チャンネルを追加してはじめる',
   'welcome-help-link': '使い方ガイドを見る →',
@@ -337,6 +340,9 @@ registerLang('en', 'English', {
   'cat-shorts': 'Shorts',
   'cat-live': 'Live',
   'cat-empty': 'No videos in this category.',
+  'search-ph': 'Filter by title',
+  'search-clear': 'Clear filter',
+  'search-no-match': 'No matching videos.',
   // Welcome
   'welcome-add': 'Add a channel to get started',
   'welcome-help-link': 'View usage guide →',

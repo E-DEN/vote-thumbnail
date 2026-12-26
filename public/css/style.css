@@ -3972,3 +3972,56 @@ a.rs-video-title:hover { color: var(--accent); }
   letter-spacing: 0.05em;
 }
 
+/* =====================
+   タイトル絞り込み
+===================== */
+.title-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.title-search-input {
+  width: 150px;
+  height: 24px;
+  box-sizing: border-box;
+  padding: 0 22px 0 8px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+}
+.title-search-input::placeholder { color: var(--text-muted); }
+.title-search-input::-webkit-search-cancel-button { display: none; }
+.title-search-clear {
+  position: absolute;
+  right: 2px;
+  display: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.title-search.has-value .title-search-clear { display: block; }
+.title-search-clear:hover { color: var(--accent); }
+.rs-playlist-search {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.rs-playlist-search .title-search-input {
+  width: 100%;
+  height: 28px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  transition: border-color 0.15s;
+}
+.rs-playlist-search .title-search-input:focus { border-color: var(--accent); }

@@ -1,6 +1,7 @@
 // mobile/js/app.js
 // モバイル専用アプリケーションロジック
 import { pickDominantCategory, sortVideos } from '../../js/video-sort.js';
+import { filterByTitle, getTitleQuery, initTitleSearch, resetTitleQuery } from '../../js/title-search.js';
 import { t, applyLang } from '../../js/i18n.js';
 import { state, LS_CAT, LS_SORT, LS_CHANNELS, LS_API_KEY, LS_RSS_ONLY, LS_SIDEBAR_ORDER, WASHOKU_PALETTE } from '../../js/state.js';
 import { loadRating, applyVoteLocal, syncVoteToServer, getVotePair, setVotePair, pickPair, _playedPairs, _pairKey, getRating, getWins, getBattles } from '../../js/rating.js';
@@ -41,6 +42,7 @@ async function selectChannel(key) {
   const selectionId = ++_channelSelectionId;
   state.currentChannelKey = key;
   resetCurrentVideo();
+  resetTitleQuery();
   localStorage.setItem('m-last-channel', key);
   // チャンネル確定時点でハッシュも即更新（リロード時に旧チャンネルが復元されるのを防ぐ）
   // _suppressHistory 中（_restoreFromUrl 内）は呼ばない（currentTab が初期値 list のままでタブを上書きしてしまうため）
@@ -1631,7 +1633,16 @@ function renderList() {
   _updateListSortUI();
 
   const pool = _buildListPool();
-  if (pool.length === 0) { sortBar.style.display = 'none'; renderNoCat('mListGrid'); return; }
+  if (pool.length === 0) {
+    // 絞り込み中はツールバーを残し、該当なしを示す
+    if (getTitleQuery() !== '') {
+      grid.innerHTML = _emptyHtml('m-empty-msg', t('search-no-match'));
+    } else {
+      sortBar.style.display = 'none';
+      renderNoCat('mListGrid');
+    }
+    return;
+  }
 
   _listPage = 0;
   _listPool = pool;
@@ -1649,7 +1660,7 @@ function renderList() {
 function _buildListPool() {
   const sort = localStorage.getItem(LS_SORT) || 'rating';
   const dir  = localStorage.getItem(LS_LIST_SORT_DIR) || 'desc';
-  return sortVideos(filteredVideos(), sort === 'date' || sort === 'rating' ? sort : 'views', dir);
+  return sortVideos(filterByTitle(filteredVideos(), getTitleQuery()), sort === 'date' || sort === 'rating' ? sort : 'views', dir);
 }
 
 function _appendListPage() {
@@ -2074,6 +2085,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
   // ソート UI をローカルストレージの値で即時反映（HTML デフォルトとのズレを防ぐ）
   _updateListSortUI();
+  initTitleSearch(renderCurrentTab);
   initReaction(switchTab);
   // ブラウザバック / スワイプバックで前の画面に戻る
   window.addEventListener('popstate', async function(e) {

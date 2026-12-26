@@ -2,6 +2,8 @@ import { state, LS_SORT } from './state.js';
 import { filteredVideos } from './storage.js';
 import { formatDuration } from './format.js';
 import { sortVideos } from './video-sort.js';
+import { t } from './i18n.js';
+import { filterByTitle, getTitleQuery } from './title-search.js';
 import { destroyDepthGallery } from './depth-gallery.js';
 
 // --- 一覧状態 ---
@@ -113,8 +115,7 @@ export function renderList() {
   _listPage = 0;
   _listSortedPool = _buildSortedPool();
   if (_listSortedPool.length === 0) {
-    if (_listViewBar) _listViewBar.style.display = 'none';
-    _renderEmptyCat(grid);
+    _showEmptyList(grid);
     return;
   }
   if (_listViewBar) _listViewBar.style.display = '';
@@ -149,8 +150,17 @@ export function renderList() {
 }
 
 // 全カテゴリ共通: ソート済み全件プールを構築する
-export function _buildSortedPool() {
-  return sortVideos(filteredVideos(), _listSortOrder, _sortDir);
+// query を省略すると現在のタイトル絞り込みを適用する (絞り込みなしで使うときは '' を渡す)
+export function _buildSortedPool(query = getTitleQuery()) {
+  return sortVideos(filterByTitle(filteredVideos(), query), _listSortOrder, _sortDir);
+}
+
+// 一覧が空のときの表示。絞り込み中はツールバーを残し、該当なしを示す
+function _showEmptyList(grid) {
+  const searching = getTitleQuery() !== '';
+  const bar = document.getElementById('listViewBar');
+  if (bar) bar.style.display = searching ? '' : 'none';
+  _renderEmptyCat(grid, searching ? t('search-no-match') : undefined);
 }
 
 // 全カテゴリ共通: 次ページ分のセルをグリッドに追記する
@@ -278,9 +288,7 @@ function _renderGrid() {
   _listPage = 0;
   _listSortedPool = _buildSortedPool();
   if (_listSortedPool.length === 0) {
-    const bar = document.getElementById('listViewBar');
-    if (bar) bar.style.display = 'none';
-    _renderEmptyCat(grid);
+    _showEmptyList(grid);
     return;
   }
   const bar = document.getElementById('listViewBar');

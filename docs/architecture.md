@@ -34,6 +34,7 @@
 | `public/js/channel.js` | 48 | APIキー・RSS Only 取得、`channelKeyFromInput` | 共通 |
 | `public/js/rating.js` | 195 | Glicko-2・投票ペア管理 | 共通 |
 | `public/js/video-sort.js` | 35 | `pickDominantCategory` / `sortVideos`（PC・モバイル共通のカテゴリ選択とソート） | 共通 |
+| `public/js/title-search.js` | 100 | タイトルのキーワード絞り込み（表記ゆれ無視・AND 検索・全検索ボックスの同期）。一覧と再生リストに適用 | 共通 |
 | `public/js/reactions-api.js` | 50 | ピン API（`fetchMyPins` `fetchPinSeeds` `postPin`）とセッション ID | 共通 |
 | `public/js/format.js` | 96 | 数値/時間/概要欄フォーマット | 共通 |
 | `public/js/reactions-utils.js` | 229 | ReactionPin の KDE・クラスタ・ピン DOM 生成 | 共通 |

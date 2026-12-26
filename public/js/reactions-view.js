@@ -9,6 +9,7 @@ import { currentView, showView } from './router.js';
 import { getDepthGalleryScroll } from './depth-gallery.js';
 import { setDepthScrollSaved } from './ranking-view.js';
 import { _buildSortedPool } from './list-view.js';
+import { filterByTitle, getTitleQuery } from './title-search.js';
 import { renderEmptyCat } from './empty-state.js';
 import { _rebuildRatingRankMap, openVideoDesc, closeVideoDesc, _buildVideoMeta, _buildPinDot, _buildReactionsVideoMeta } from './video-meta.js';
 
@@ -412,7 +413,9 @@ export function _refreshVideoMeta() {
 
 export function renderReactionsPlaylist(selectedId) {
   _rebuildRatingRankMap();
-  const pool = _buildSortedPool();
+  // 動画の選択・自動選択はカテゴリ内の全動画で行い、絞り込みは再生リストの表示だけに適用する
+  const pool = _buildSortedPool('');
+  const visible = filterByTitle(pool, getTitleQuery());
   const countEl = document.getElementById('reactionsPlaylistCount');
   const labelEl = document.getElementById('rsPanelLabel');
   const body = document.getElementById('reactionsPlaylistBody');
@@ -422,7 +425,7 @@ export function renderReactionsPlaylist(selectedId) {
   const rsVideoInfo = document.querySelector('.rs-video-info');
   const placeholder = document.getElementById('reactionsImgPlaceholder');
   body.innerHTML = '';
-  if (countEl) countEl.textContent = pool.length;
+  if (countEl) countEl.textContent = visible.length;
   if (labelEl) {
     const _catKey = 'cat-' + (state.currentCat || 'videos');
     labelEl.dataset.i18n = _catKey;
@@ -459,7 +462,15 @@ export function renderReactionsPlaylist(selectedId) {
   if (rsToolbar)   rsToolbar.style.display   = '';
   if (rsVideoInfo) rsVideoInfo.style.display = '';
   if (placeholder) placeholder.style.display = 'none';
-  pool.forEach(function(v) {
+  if (visible.length === 0) {
+    body.style.display        = 'flex';
+    body.style.alignItems     = 'center';
+    body.style.justifyContent = 'center';
+    body.style.overflowY      = 'hidden';
+    renderEmptyCat(body, t('search-no-match'));
+    return;
+  }
+  visible.forEach(function(v) {
     const card = document.createElement('div');
     card.className = 'rs-playlist-card' + (v.id === selectedId ? ' selected' : '');
     card.dataset.vid = v.id;

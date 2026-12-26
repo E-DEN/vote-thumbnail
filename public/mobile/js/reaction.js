@@ -6,6 +6,7 @@ function _mRsPlaceholderHtml(text) {
   return _M_PLACEHOLDER_SVG_MONITOR + '<p>' + text + '</p>';
 }
 import { sortVideos } from '../../js/video-sort.js';
+import { filterByTitle, getTitleQuery } from '../../js/title-search.js';
 import { t } from '../../js/i18n.js';
 import { fetchMyPins, fetchPinSeeds, postPin } from '../../js/reactions-api.js';
 import { PIN_PALETTES, PIN_DROP_HEIGHT, PIN_DROP_SPEED, PIN_FADE_IN_FRAC, pinColorFromDensity, pinComputeKde, pinBuildPlaced, pinMakeElement, pinFillDummy } from '../../js/reactions-utils.js';
@@ -820,10 +821,16 @@ function mRsRenderPlaylist(prebuiltPool) {
   // Observer 破棄
   if (_mRsPlaylistObs) { _mRsPlaylistObs.disconnect(); _mRsPlaylistObs = null; }
 
-  _mRsPlaylistPool = prebuiltPool || _mRsBuildSortedPool();
+  // 動画の選択・前後移動はカテゴリ内の全動画で行い、絞り込みは再生リストの表示だけに適用する
+  _mRsPlaylistPool = filterByTitle(prebuiltPool || _mRsBuildSortedPool(), getTitleQuery());
   _mRsPlaylistPage = 0;
   listEl.innerHTML = '';
-  if (!_mRsPlaylistPool.length) return;
+  if (!_mRsPlaylistPool.length) {
+    if (getTitleQuery() !== '') {
+      listEl.innerHTML = '<div class="m-empty-msg"><p class="m-empty-text">' + t('search-no-match') + '</p></div>';
+    }
+    return;
+  }
 
   // スクロールコンテナを取得（親の .m-rs-scroll-body）
   const scrollEl = listEl.closest('.m-rs-scroll-body') || listEl.parentElement;
