@@ -4025,6 +4025,4 @@ a.rs-video-title:hover { color: var(--accent); }
   height: 28px;
   background: var(--surface2);
   border: 1px solid var(--border);
-  transition: border-color 0.15s;
 }
-.rs-playlist-search .title-search-input:focus { border-color: var(--accent); }

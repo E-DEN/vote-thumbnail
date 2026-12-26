@@ -2741,7 +2741,6 @@ body:has(.m-bottom-nav[hidden]) .m-content {
   font-size: 16px;
   outline: none;
 }
-.title-search-input:focus { border-color: var(--accent); }
 .title-search-input::placeholder { color: var(--text-muted); }
 .title-search-input::-webkit-search-cancel-button { display: none; }
 .title-search-clear {
