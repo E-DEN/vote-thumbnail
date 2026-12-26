@@ -2719,8 +2719,14 @@ body:has(.m-bottom-nav[hidden]) .m-content {
 /* =====================
    タイトル絞り込み
 ===================== */
-.m-list-sort-bar,
-.m-rs-sort-section { flex-wrap: wrap; }
+.m-list-sort-bar { flex-wrap: wrap; }
+.m-rs-controls-right {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.m-rs-search-row { padding: 0 10px 6px; }
+.m-rs-search-row[hidden] { display: none; }
 .title-search {
   position: relative;
   flex: 1 1 100%;

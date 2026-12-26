@@ -277,14 +277,25 @@
               <span data-i18n="react-transport">再生</span>
             </button>
           </div>
-          <button class="m-rs-settings-btn" id="mRsSettingsPanelBtn" data-i18n-aria="m-display-settings" aria-label="表示設定">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15">
-              <line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/>
-              <line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/>
-              <line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/>
-              <circle cx="12" cy="4" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="14" cy="20" r="2"/>
-            </svg>
-          </button>
+          <div class="m-rs-controls-right">
+            <button class="m-rs-settings-btn title-search-toggle" id="mRsSearchToggle" type="button" aria-controls="mRsSearchBox" aria-expanded="false" data-i18n-title="search-title" title="タイトルで絞り込み">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </button>
+            <button class="m-rs-settings-btn" id="mRsSettingsPanelBtn" data-i18n-aria="m-display-settings" aria-label="表示設定">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15">
+                <line x1="21" y1="4" x2="14" y2="4"/><line x1="10" y1="4" x2="3" y2="4"/>
+                <line x1="21" y1="12" x2="12" y2="12"/><line x1="8" y1="12" x2="3" y2="12"/>
+                <line x1="21" y1="20" x2="16" y2="20"/><line x1="12" y1="20" x2="3" y2="20"/>
+                <circle cx="12" cy="4" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="14" cy="20" r="2"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="m-rs-search-row" id="mRsSearchBox" hidden>
+          <div class="title-search">
+            <input class="title-search-input" type="search" data-i18n-ph="search-ph" data-i18n-aria="search-ph" autocomplete="off" spellcheck="false">
+            <button class="title-search-clear" type="button" data-i18n-aria="search-clear">&times;</button>
+          </div>
         </div>
         <!-- 表示設定パネル -->
         <div class="m-rs-settings-panel" id="mRsSettingsPanel">
@@ -299,13 +310,6 @@
             <button class="m-rs-sort-dir" id="mRsSortDir">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M11 4h10"/><path d="M11 8h7"/><path d="M11 12h4"/></svg>
             </button>
-            <button class="m-rs-sort-dir title-search-toggle" id="mRsSearchToggle" type="button" aria-controls="mRsSearchBox" aria-expanded="false" data-i18n-title="search-title" title="タイトルで絞り込み">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            </button>
-            <div class="title-search" id="mRsSearchBox" hidden>
-              <input class="title-search-input" type="search" data-i18n-ph="search-ph" data-i18n-aria="search-ph" autocomplete="off" spellcheck="false">
-              <button class="title-search-clear" type="button" data-i18n-aria="search-clear">&times;</button>
-            </div>
           </div>
           <div class="m-rs-setting-item">
             <span class="m-rs-setting-label" data-i18n="react-pin-color">ピン色</span>
