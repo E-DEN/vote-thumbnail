@@ -265,11 +265,16 @@ async function refreshChannel({ env, effectiveEnv, ctx, clientApiKey, rssOnly, j
     exists = { channel_id: channelId };
   }
   const { added, updated: rssUpdated, rssStatus, newVideoIds, allVideoIds } = await fetchAndSaveRss(channelId, effectiveEnv);
+  // API キー不正でも RSS 分は反映済み。クライアントが件数を表示できるよう total を付けて返す
+  const apiKeyErrorResponse = async () => {
+    const row = await env.DB.prepare('SELECT COUNT(*) AS cnt FROM videos WHERE channel_id = ?').bind(channelId).first();
+    return json({ ok: true, added, updated: 0, rssStatus, total: row?.cnt ?? 0, apiKeyError: true });
+  };
   // APIキーがあれば全動画をPlaylist APIで取得・補完する (RSSは最新15件のみ)
   let apiAllVideoIds = allVideoIds;
   if (effectiveEnv.YOUTUBE_API_KEY) {
     const apiResult = await fetchAllVideosViaApi(channelId, effectiveEnv);
-    if (apiResult?.apiKeyError) return json({ ok: true, added, rssStatus, apiKeyError: true });
+    if (apiResult?.apiKeyError) return apiKeyErrorResponse();
     if (apiResult.videoIds.length > 0) apiAllVideoIds = apiResult.videoIds;
   }
   // 新規動画 + 既存の未判定動画 (duration=0 または description 未取得) をまとめてカテゴリ判定
@@ -285,10 +290,10 @@ async function refreshChannel({ env, effectiveEnv, ctx, clientApiKey, rssOnly, j
     const detailResult = await fetchVideoDetails(toDetect, effectiveEnv, {
       updateCategory: !effectiveEnv.YOUTUBE_API_KEY,
     });
-    if (detailResult?.apiKeyError) return json({ ok: true, added, rssStatus, apiKeyError: true });
+    if (detailResult?.apiKeyError) return apiKeyErrorResponse();
   } else if (clientApiKey) {
     const validResult = await validateApiKey(effectiveEnv);
-    if (validResult?.apiKeyError) return json({ ok: true, added, rssStatus, apiKeyError: true });
+    if (validResult?.apiKeyError) return apiKeyErrorResponse();
   }
   // banner_url をバックグラウンドで取得
   ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(() => {}));

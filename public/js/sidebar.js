@@ -607,11 +607,14 @@ function buildChannelItem(ch) {
         }
         return;
       }
-      if (data.apiKeyError) { markApiKeyError(); showToast(t('apikey-err-details'), true); }
-      const toastMsg = getRssOnly()
-        ? t('status-refresh-rss').replace('{changed}', (data.added ?? 0) + (data.updated ?? 0))
-        : t('status-refresh-api').replace('{total}', data.total ?? '?');
-      showToast(toastMsg);
+      if (data.apiKeyError) {
+        markApiKeyError();
+        showToast(t('apikey-err-details'), true);
+      } else {
+        showToast(getRssOnly()
+          ? t('status-refresh-rss').replace('{changed}', (data.added ?? 0) + (data.updated ?? 0))
+          : t('status-refresh-api').replace('{total}', data.total ?? 0));
+      }
       state.allVideos = await fetchChannelVideos(key);
       renderCurrentView();
     } catch (err) { showToast(t('status-refresh-err'), true); console.error('refresh:', err); }
@@ -756,6 +759,7 @@ function buildFolderItem(folder) {
         let totalVideos = 0;
         let addedVideos = 0;
         let updatedVideos = 0;
+        let apiKeyErr = false;
         for (const key of keys) {
           // 子チャンネルアイテムのリフレッシュボタンにもスピナーを表示
           const chItem = document.querySelector(`.sidebar-channel-item[data-key="${key}"]`);
@@ -766,7 +770,7 @@ function buildFolderItem(folder) {
           try {
             const res = await fetch('/api/channels/' + key + '/refresh', { method: 'POST', headers: getRssOnly() ? { 'X-RSS-Only': '1' } : apiKeyHeaders() });
             const data = await res.json().catch(() => ({}));
-            if (data.apiKeyError) { markApiKeyError(); showToast(t('apikey-err-details'), true); if (chRefBtn) _stopRefreshSpinner(chRefBtn); _refreshingKeys.delete(key); document.querySelectorAll(`.sidebar-channel-item[data-key="${key}"]`).forEach(el => el.classList.remove('compact-refreshing')); break; }
+            if (data.apiKeyError) { apiKeyErr = true; markApiKeyError(); showToast(t('apikey-err-details'), true); if (chRefBtn) _stopRefreshSpinner(chRefBtn); _refreshingKeys.delete(key); document.querySelectorAll(`.sidebar-channel-item[data-key="${key}"]`).forEach(el => el.classList.remove('compact-refreshing')); break; }
             if (data.total != null) totalVideos += data.total;
             if (data.added != null) addedVideos += data.added;
             if (data.updated != null) updatedVideos += data.updated;
@@ -780,10 +784,11 @@ function buildFolderItem(folder) {
             renderCurrentView();
           }
         }
-        const toastMsg = getRssOnly()
-          ? t('status-refresh-rss').replace('{changed}', addedVideos + updatedVideos)
-          : t('status-refresh-api').replace('{total}', totalVideos);
-        showToast(toastMsg);
+        if (!apiKeyErr) {
+          showToast(getRssOnly()
+            ? t('status-refresh-rss').replace('{changed}', addedVideos + updatedVideos)
+            : t('status-refresh-api').replace('{total}', totalVideos));
+        }
       } finally {
         _stopRefreshSpinner(folderRefreshBtn);
         document.querySelector(`.sidebar-folder-header[data-folder-id="${folder.id}"]`)?.classList.remove('compact-refreshing');

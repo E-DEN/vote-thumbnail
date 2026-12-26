@@ -226,6 +226,7 @@ function _openFolderMenu(item, anchorEl) {
     _mShowDelPopup(anchorEl, msg, async () => {
       if (folderEl) folderEl.classList.add('m-ch-refreshing');
       let totalVideos = 0;
+      let apiKeyErr = false;
       for (const key of keys) {
         if (!channels[key]) continue;
         const cardEl = document.querySelector('.sidebar-channel-item[data-key="' + key + '"]');
@@ -234,6 +235,7 @@ function _openFolderMenu(item, anchorEl) {
           const res = await fetch('/api/channels/' + key + '/refresh', { method: 'POST', headers: getRssOnly() ? { 'X-RSS-Only': '1' } : apiKeyHeaders() });
           const data = res.ok ? await res.json().catch(() => ({})) : {};
           if (data.total != null) totalVideos += data.total;
+          if (data.apiKeyError) apiKeyErr = true;
           if (res.ok && key === state.currentChannelKey) {
             state.allVideos = await fetchChannelVideos(key);
             saveVideosForChannel(key, state.allVideos);
@@ -243,7 +245,7 @@ function _openFolderMenu(item, anchorEl) {
         if (cardEl) cardEl.classList.remove('m-ch-refreshing');
       }
       if (folderEl) folderEl.classList.remove('m-ch-refreshing');
-      showToast(t('status-refresh-api', { total: totalVideos || '?' }));
+      showToast(apiKeyErr ? t('apikey-err-details') : t('status-refresh-api', { total: totalVideos }), apiKeyErr ? 'err' : undefined);
     }, t('folder-refresh-ok'), undefined, 'ch-del-popup-ok--refresh');
   });
 
@@ -1387,7 +1389,7 @@ async function _refreshMobileChannel(key) {
       }
       return;
     }
-    showToast(t('status-refresh-api', {total: data.total ?? '?'}));
+    showToast(data.apiKeyError ? t('apikey-err-details') : t('status-refresh-api', { total: data.total ?? 0 }), data.apiKeyError ? 'err' : undefined);
     state.allVideos = await fetchChannelVideos(key);
     saveVideosForChannel(key, state.allVideos);
     renderCurrentTab();
@@ -1500,7 +1502,7 @@ async function addChannel(input) {
           state.allVideos = await fetchChannelVideos(key);
           saveVideosForChannel(key, state.allVideos);
           renderCurrentTab();
-          showToast(t('status-refresh-api', { total: refData.total ?? '?' }));
+          showToast(refData.apiKeyError ? t('apikey-err-details') : t('status-refresh-api', { total: refData.total ?? 0 }), refData.apiKeyError ? 'err' : undefined);
         }
       } catch { /* サイレント失敗 */ }
     }
