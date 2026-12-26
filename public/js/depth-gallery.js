@@ -2,8 +2,6 @@
 // app.js の state・channels・filteredVideos を参照して動作する
 // renderList() から _listMode === 'depth' のとき initDepthGallery() が呼ばれる
 
-/* global state, channels, filteredVideos */
-
 (function() {
 
   // --- 定数 ---
@@ -108,7 +106,7 @@
     _holoOverlay   = document.getElementById('dg-holo-overlay');
     _holoDepth     = 0;
     // 画像ロード後にフェードイン
-    var _holoImg = new Image();
+    const _holoImg = new Image();
     _holoImg.onload = function() {
       if (_holoOverlay) _holoOverlay.style.opacity = '0.75';
     };
@@ -348,8 +346,8 @@
     _breathPhase   += dt * 0.35;
 
     // ホロ深度: 1〜30位でブラー・ズーム完了（ゆっくり lerp）
-    var _holoMaxScroll = 29 * DEPTH_STEP;
-    var _holoTarget = Math.min(_scrollCurrent / _holoMaxScroll, 1);
+    const _holoMaxScroll = 29 * DEPTH_STEP;
+    const _holoTarget = Math.min(_scrollCurrent / _holoMaxScroll, 1);
     _holoDepth += (_holoTarget - _holoDepth) * 0.025;
 
     const breathSin = Math.sin(_breathPhase);
@@ -389,12 +387,12 @@
 
     // ホロオーバーレイ: 深度連動サイズ・ブラー + 極小マウス追従
     if (_holoOverlay) {
-      var _ox = _smoothMouseX * 2;
-      var _oy = _smoothMouseY * 1.5;
-      var _tileSize = (200 + _holoDepth * 150).toFixed(2); // 200px → 350px
-      var _blurAmt  = (0.6 + _holoDepth * 2.5).toFixed(2); // 0.6px → 3.1px
-      var _cx = 'calc(50% + ' + _ox.toFixed(2) + 'px)';
-      var _cy = 'calc(50% + ' + _oy.toFixed(2) + 'px)';
+      const _ox = _smoothMouseX * 2;
+      const _oy = _smoothMouseY * 1.5;
+      const _tileSize = (200 + _holoDepth * 150).toFixed(2); // 200px → 350px
+      const _blurAmt  = (0.6 + _holoDepth * 2.5).toFixed(2); // 0.6px → 3.1px
+      const _cx = 'calc(50% + ' + _ox.toFixed(2) + 'px)';
+      const _cy = 'calc(50% + ' + _oy.toFixed(2) + 'px)';
       _holoOverlay.style.backgroundSize     = _tileSize + 'px ' + _tileSize + 'px, ' + _tileSize + 'px ' + _tileSize + 'px, 300% 300%';
       _holoOverlay.style.backgroundPosition = _cx + ' ' + _cy + ', ' + _cx + ' ' + _cy + ', center';
       _holoOverlay.style.filter             = 'blur(' + _blurAmt + 'px) brightness(1.45) contrast(1)';
@@ -514,7 +512,7 @@
     };
     _onMouseLeave = function(e) {
       // rankViewBar 上に移動した場合はリセットしない
-      var rvb = document.getElementById('rankViewBar');
+      const rvb = document.getElementById('rankViewBar');
       if (rvb && e.relatedTarget && rvb.contains(e.relatedTarget)) return;
       _mouseX = 0; _mouseY = 0;
     };
@@ -614,13 +612,13 @@
 
     // サイドバーリサイズ時にシーンを再構築
     if (window._dgResizeObserver) window._dgResizeObserver.disconnect();
-    var _lastW = 0;
+    let _lastW = 0;
     window._dgResizeObserver = new ResizeObserver(function(entries) {
       if (!_active) return;
-      var w = entries[0].contentRect.width;
+      const w = entries[0].contentRect.width;
       if (Math.abs(w - _lastW) < 2) return; // 微小変化は無視
       _lastW = w;
-      var savedScroll = _scrollCurrent;
+      const savedScroll = _scrollCurrent;
       _buildScene(_cards.map(function(c) { return c.video; }), channelTitle);
       _bindProgressBar();
       _buildProgressTicks();

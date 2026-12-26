@@ -22,7 +22,7 @@ function unregisterLang(code) {
 }
 
 // var: app.js から単純代入で更新できるようにするため
-var _lang = localStorage.getItem('thumb-lang') || 'ja';
+let _lang = localStorage.getItem('thumb-lang') || 'ja';
 
 // {key} プレースホルダーに vars を展開して返す
 function t(key, vars) {
@@ -548,7 +548,7 @@ function loadLangJSON(jsonText) {
     if (idx >= 0) saved[idx] = { code, label, dict };
     else saved.push({ code, label, dict });
     localStorage.setItem('thumb-ext-langs', JSON.stringify(saved));
-  } catch (e) {}
+  } catch {}
   return { code, label };
 }
 
@@ -557,7 +557,7 @@ function loadLangJSON(jsonText) {
   try {
     const saved = JSON.parse(localStorage.getItem('thumb-ext-langs') || '[]');
     saved.forEach(function (item) { registerLang(item.code, item.label, item.dict); });
-  } catch (e) {}
+  } catch {}
 })();
 
 // 組み込み ja のキーをもとに空テンプレート JSON をダウンロードする

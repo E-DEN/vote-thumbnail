@@ -1,14 +1,14 @@
 // mobile/js/app.js
 // モバイル専用アプリケーションロジック
 import { state, LS_CAT, LS_SORT, LS_CHANNELS, LS_API_KEY, LS_RSS_ONLY, LS_SIDEBAR_ORDER, WASHOKU_PALETTE } from '../../js/state.js';
-import { loadRating, applyVoteLocal, syncVoteToServer, getVotePair, setVotePair, pickPair, _playedPairs, _pairKey, getRating, getRd, getWins, getBattles } from '../../js/rating.js';
+import { loadRating, applyVoteLocal, syncVoteToServer, getVotePair, setVotePair, pickPair, _playedPairs, _pairKey, getRating, getWins, getBattles } from '../../js/rating.js';
 import { loadChannels, saveChannels, loadVideosForChannel, saveVideosForChannel, fetchChannelVideos, filteredVideos } from '../../js/storage.js';
-import { formatViews, formatRelTime, formatViewsShort, descToHtml } from '../../js/format.js';
-import { showToast, showToastPromise, closeToast } from '../../js/toast.js';
+import { descToHtml } from '../../js/format.js';
+import { showToast } from '../../js/toast.js';
 import { getStoredApiKey, getRssOnly, apiKeyHeaders, channelKeyFromInput } from '../../js/channel.js';
 import { _M_SVG_EYE, _M_SVG_CLK, _M_SVG_STAR, _M_SVG_PLAY, _M_SVG_PAUSE, _M_SVG_FULLSCREEN, _M_SVG_FULLSCREEN_EXIT, _M_SVG_PIN, _mBuildMeta, _mBuildPinDot } from './ui-helpers.js';
 import { _suppressHistory, setSuppressHistory } from './shared-state.js';
-import { loadMyPins, mRsApplyPalette, mRsShowMyPin, mRsOpenMode, openVideoInReaction, renderReaction, mRsRenderPlaylist, mRsSaveCatState, _mRsMyPins, _mRsPinColor, _mRsMaxPins, _mRsPinOpacity, _mRsTransportVisible, _mRsCurrentVideoId, _mRsUpdateSortUI, initReaction, resetCurrentVideo, initReactionUI, _mRsDummyEnabled, LS_RS_DUMMY, setDummyEnabled } from './reaction.js';
+import { loadMyPins, mRsOpenMode, openVideoInReaction, renderReaction, mRsSaveCatState, _mRsMyPins, _mRsPinColor, _mRsMaxPins, _mRsPinOpacity, _mRsTransportVisible, _mRsCurrentVideoId, _mRsUpdateSortUI, initReaction, resetCurrentVideo, initReactionUI, _mRsDummyEnabled, setDummyEnabled } from './reaction.js';
 import { sidebarOrder, replaceSidebarOrder, loadSidebarOrder, saveSidebarOrder, syncSidebarOrder } from '../../js/sidebar-order.js';
 import { buildMobileHash as buildHash, parseMobileHash as parseHash } from '../../js/router.js';
 import { currentTheme, configureTheme, applyTheme } from '../../js/theme.js';
@@ -16,7 +16,6 @@ import { currentTheme, configureTheme, applyTheme } from '../../js/theme.js';
 const LS_LIST_SORT_DIR = 'thumb-sort-dir';
 const LS_VOTE_SHOW_TITLE = 'thumb-vote-show-title';
 let _voteShowTitle = localStorage.getItem(LS_VOTE_SHOW_TITLE) === 'true';
-
 
 // オブジェクトエイリアス（参照が同一なので変更は state に反映される）
 const ratingData = state.ratingData;
@@ -108,8 +107,6 @@ function syncChannelMeta(key, ch) {
     }
   }).catch(() => {});
 }
-
-
 
 // --- チャンネルパネル ---
 
@@ -1323,7 +1320,6 @@ function _mEndDrag(cx, cy) {
 })();
 let _chMenuTarget = null;
 
-
 let _chMenuIconsCreated = false;
 function _openChMenu(key, anchorEl) {
   _chMenuTarget = { key };
@@ -1401,7 +1397,7 @@ async function _refreshMobileChannel(key) {
     state.allVideos = await fetchChannelVideos(key);
     saveVideosForChannel(key, state.allVideos);
     renderCurrentTab();
-  } catch (e) {
+  } catch {
     showToast(t('status-connection-err'), true);
   } finally {
     // スピナーを除去（renderChannelPanel 再描画前に外しておく）
@@ -2540,7 +2536,7 @@ document.addEventListener('DOMContentLoaded', function() {
           statusEl.textContent = typeof t === 'function' ? t('settings-data-imported') : 'インポートしました';
           statusEl.style.color = 'var(--ok)';
         }
-      } catch (err) {
+      } catch {
         if (statusEl) {
           statusEl.textContent = typeof t === 'function' ? t('settings-data-import-err') : 'インポートに失敗しました';
           statusEl.style.color = 'var(--err)';
@@ -2609,7 +2605,7 @@ document.addEventListener('DOMContentLoaded', function() {
         document.body.removeChild(ta);
       }
       _mCodeStatusMsg(t('preset-copied'), true);
-    } catch (e) {
+    } catch {
       _mCodeStatusMsg(t('preset-import-err'), false);
     }
   });
@@ -2644,7 +2640,7 @@ document.addEventListener('DOMContentLoaded', function() {
         document.body.removeChild(ta);
       }
       _mCodeStatusMsg(t('share-link-copied'), true);
-    } catch (e) {
+    } catch {
       _mCodeStatusMsg(t('share-link-err'), false);
     }
   });
@@ -2731,7 +2727,7 @@ document.addEventListener('DOMContentLoaded', function() {
       } else {
         showToast(t('preset-imported'));
       }
-    } catch (e) {
+    } catch {
       inp.classList.add('error');
       showToast(t('preset-import-err'), 'err');
     }
@@ -2793,7 +2789,6 @@ document.addEventListener('DOMContentLoaded', function() {
   catBar.hidden = false;
 
   // 共有コードのインポート共通処理（モジュールスコープに移動済み）
-
 
   // 共有リンク（#s=XXXXXXXX）を検出してインポート
   async function _checkShareLink() {

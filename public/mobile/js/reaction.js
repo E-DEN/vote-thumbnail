@@ -16,12 +16,12 @@ import { _M_SVG_EYE, _M_SVG_CLK, _M_SVG_PIN, _M_SVG_FULLSCREEN, _M_SVG_FULLSCREE
 let _switchTab = null;
 export function initReaction(fn) { _switchTab = fn; }
 
-var _mRsSessionId = (function() {
-  var k = 'thumb-session-id';
-  var s = localStorage.getItem(k);
+const _mRsSessionId = (function() {
+  const k = 'thumb-session-id';
+  let s = localStorage.getItem(k);
   if (!s) {
     s = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-      var r = Math.random() * 16 | 0;
+      const r = Math.random() * 16 | 0;
       return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
     });
     localStorage.setItem(k, s);
@@ -37,7 +37,7 @@ let _mRsPinsVisible    = true;
 let _mRsHeatmapVisible = false;
 let _mRsPins           = [];
 let _mRsKde            = null;
-let _mRsMyPins         = {};
+const _mRsMyPins         = {};
 let _mRsPinColor       = localStorage.getItem('react-pin-color') || '#ec4899';
 let _mRsMyPinOnDrop    = null;
 let _mRsMyPinAnimRaf   = 0;
@@ -558,31 +558,31 @@ function mRsRenderVideoMeta(v) {
 // --- トランスポート ---
 
 function _mRsFmtTime(s) {
-  var m = Math.floor(s / 60);
-  var sec = Math.floor(s % 60);
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
   return m + ':' + (sec < 10 ? '0' : '') + sec;
 }
 
 function _mRsUpdateProgressUI() {
-  var fill     = document.getElementById('mRsProgressFill');
-  var thumb    = document.getElementById('mRsProgressThumb');
-  var label    = document.getElementById('mRsTimeLabel');
-  var seekTime = document.getElementById('mRsSeekTime');
-  var pct = _mRsDuration > 0 ? _mRsCurrentTime / _mRsDuration * 100 : 0;
+  const fill     = document.getElementById('mRsProgressFill');
+  const thumb    = document.getElementById('mRsProgressThumb');
+  const label    = document.getElementById('mRsTimeLabel');
+  const seekTime = document.getElementById('mRsSeekTime');
+  const pct = _mRsDuration > 0 ? _mRsCurrentTime / _mRsDuration * 100 : 0;
   if (fill)     fill.style.width = pct + '%';
   if (thumb)    thumb.style.left = pct + '%';
-  var timeText = _mRsFmtTime(_mRsCurrentTime) + ' / ' + _mRsFmtTime(_mRsDuration);
+  const timeText = _mRsFmtTime(_mRsCurrentTime) + ' / ' + _mRsFmtTime(_mRsDuration);
   if (label)    label.textContent = timeText;
   if (seekTime) seekTime.textContent = timeText;
 }
 
 function _mRsUpdatePlayBtnUI() {
-  var btn = document.getElementById('mRsPlayBtn');
+  const btn = document.getElementById('mRsPlayBtn');
   if (btn) btn.classList.toggle('playing', _mRsPlaying);
 }
 
 function _mRsShowOverlay() {
-  var el = document.getElementById('mRsOverlay');
+  const el = document.getElementById('mRsOverlay');
   if (!el || !_mRsTransportVisible) return;
   el.classList.add('visible');
   clearTimeout(_mRsOverlayTimer);
@@ -592,28 +592,28 @@ function _mRsShowOverlay() {
 function _mRsHideOverlay() {
   clearTimeout(_mRsOverlayTimer);
   _mRsOverlayTimer = null;
-  var el = document.getElementById('mRsOverlay');
+  const el = document.getElementById('mRsOverlay');
   if (el) el.classList.remove('visible');
 }
 
 function _mRsPlayPrev() {
-  var pool = _mRsBuildSortedPool();
+  const pool = _mRsBuildSortedPool();
   if (!pool.length) return;
-  var idx = pool.findIndex(function(v) { return v.id === _mRsCurrentVideoId; });
-  var prev = pool[(idx - 1 + pool.length) % pool.length];
+  const idx = pool.findIndex(function(v) { return v.id === _mRsCurrentVideoId; });
+  const prev = pool[(idx - 1 + pool.length) % pool.length];
   if (prev) mRsOpenMode(prev.id);
 }
 
 function _mRsPlayNext() {
-  var pool = _mRsBuildSortedPool();
+  const pool = _mRsBuildSortedPool();
   if (!pool.length) return;
-  var idx = pool.findIndex(function(v) { return v.id === _mRsCurrentVideoId; });
-  var next = pool[(idx + 1) % pool.length];
+  const idx = pool.findIndex(function(v) { return v.id === _mRsCurrentVideoId; });
+  const next = pool[(idx + 1) % pool.length];
   if (next) mRsOpenMode(next.id);
 }
 
 function _mRsToggleFullscreen() {
-  var wrap = document.getElementById('mRsImgWrap');
+  const wrap = document.getElementById('mRsImgWrap');
   if (!wrap) return;
   if (!document.fullscreenElement) {
     (wrap.requestFullscreen || wrap.webkitRequestFullscreen).call(wrap).catch(function() {});
@@ -629,15 +629,15 @@ function _mRsCommLimit(max) {
 }
 
 function _mRsEmitUpTo(time) {
-  var pinsLayer = document.getElementById('mRsPinsLayer');
+  const pinsLayer = document.getElementById('mRsPinsLayer');
   if (!pinsLayer) return;
-  var cLimit = _mRsCommLimit(_mRsMaxPins);
+  const cLimit = _mRsCommLimit(_mRsMaxPins);
   while (_mRsEmittedCount < _mRsPlacedPins.length && _mRsEmittedCount < cLimit && _mRsPlacedPins[_mRsEmittedCount].emitAt <= time) {
-    var p = _mRsPlacedPins[_mRsEmittedCount++];
+    const p = _mRsPlacedPins[_mRsEmittedCount++];
     pinsLayer.appendChild(mRsMakePinEl(p.x, p.y, p.density, false, p));
   }
   if (!_mRsMyPinEmitted && _mRsMyPinEmitAt >= 0 && time >= _mRsMyPinEmitAt && _mRsMaxPins > 0) {
-    var saved = _mRsMyPins[_mRsCurrentVideoId];
+    const saved = _mRsMyPins[_mRsCurrentVideoId];
     if (saved && _mRsPinsVisible) {
       mRsShowMyPin(saved.x, saved.y, true);
       _mRsMyPinEmitted = true;
@@ -647,7 +647,7 @@ function _mRsEmitUpTo(time) {
 
 function _mRsTickFn(ts) {
   if (!_mRsPlaying) return;
-  var dt = _mRsLastRafTs != null ? (ts - _mRsLastRafTs) / 1000 : 0;
+  const dt = _mRsLastRafTs != null ? (ts - _mRsLastRafTs) / 1000 : 0;
   _mRsLastRafTs   = ts;
   _mRsCurrentTime = Math.min(_mRsDuration, _mRsCurrentTime + dt);
   _mRsUpdateProgressUI();
@@ -658,7 +658,7 @@ function _mRsTickFn(ts) {
     _mRsPlaying   = false;
     _mRsLastRafTs = null;
     _mRsRafId     = null;
-    var btn = document.getElementById('mRsPlayBtn');
+    const btn = document.getElementById('mRsPlayBtn');
     if (btn) btn.classList.remove('playing');
   }
 }
@@ -666,11 +666,11 @@ function _mRsTickFn(ts) {
 function _mRsSeekTo(time) {
   _mRsCurrentTime  = Math.max(0, Math.min(_mRsDuration, time));
   _mRsEmittedCount = 0;
-  var pinsLayer = document.getElementById('mRsPinsLayer');
+  const pinsLayer = document.getElementById('mRsPinsLayer');
   if (pinsLayer) {
     pinsLayer.innerHTML = '';
-    var cLimit = _mRsCommLimit(_mRsMaxPins);
-    for (var i = 0; i < _mRsPlacedPins.length; i++) {
+    const cLimit = _mRsCommLimit(_mRsMaxPins);
+    for (let i = 0; i < _mRsPlacedPins.length; i++) {
       if (i >= cLimit) break;
       if (_mRsCurrentTime > 0 && _mRsPlacedPins[i].emitAt <= _mRsCurrentTime) {
         pinsLayer.appendChild(mRsMakePinEl(_mRsPlacedPins[i].x, _mRsPlacedPins[i].y, _mRsPlacedPins[i].density, true, _mRsPlacedPins[i]));
@@ -680,10 +680,10 @@ function _mRsSeekTo(time) {
       }
     }
   }
-  var myPin = document.getElementById('mRsMyPin');
-  var myPinShadow = document.getElementById('mRsMyPinShadow');
+  const myPin = document.getElementById('mRsMyPin');
+  const myPinShadow = document.getElementById('mRsMyPinShadow');
   if (_mRsMyPinEmitAt >= 0 && _mRsCurrentTime > 0 && _mRsCurrentTime >= _mRsMyPinEmitAt && _mRsMaxPins > 0) {
-    var saved = _mRsMyPins[_mRsCurrentVideoId];
+    const saved = _mRsMyPins[_mRsCurrentVideoId];
     if (saved && _mRsPinsVisible && myPin && myPin.hidden) mRsShowMyPin(saved.x, saved.y, false);
     _mRsMyPinEmitted = true;
   } else {
@@ -698,14 +698,14 @@ function _mRsStartPlayback(dropPin) {
   _mRsActive = false;
   if (_mRsRafId) { cancelAnimationFrame(_mRsRafId); _mRsRafId = null; }
   if (_mRsSeekFadeTimer) { clearTimeout(_mRsSeekFadeTimer); _mRsSeekFadeTimer = null; }
-  var seekEl = document.getElementById('mRsSeek');
+  const seekEl = document.getElementById('mRsSeek');
   if (seekEl) { seekEl.classList.remove('faded'); seekEl.hidden = !_mRsTransportVisible; }
   _mRsPlaying = false;
-  var pinsLayer   = document.getElementById('mRsPinsLayer');
-  var myPin       = document.getElementById('mRsMyPin');
-  var myPinShadow = document.getElementById('mRsMyPinShadow');
+  const pinsLayer   = document.getElementById('mRsPinsLayer');
+  const myPin       = document.getElementById('mRsMyPin');
+  const myPinShadow = document.getElementById('mRsMyPinShadow');
   if (pinsLayer)    pinsLayer.innerHTML = '';
-  var hasSaved = !!(_mRsMyPins[_mRsCurrentVideoId] && _mRsPinsVisible);
+  const hasSaved = !!(_mRsMyPins[_mRsCurrentVideoId] && _mRsPinsVisible);
   if (dropPin) {
     // 新規ローチE ピンを隠して tick の落下アニメで再表示させめE
     if (myPin)        myPin.hidden = true;
@@ -720,7 +720,7 @@ function _mRsStartPlayback(dropPin) {
     _mRsMyPinEmitted = hasSaved;
   }
   _mRsPlacedPins   = mRsBuildPlacedPins(30);
-  var saved = _mRsMyPins[_mRsCurrentVideoId];
+  const saved = _mRsMyPins[_mRsCurrentVideoId];
   if (!_mRsPlacedPins.length) {
     if (saved && _mRsPinsVisible && _mRsMaxPins > 0) {
       _mRsMyPinEmitAt  = 0;
@@ -737,16 +737,16 @@ function _mRsStartPlayback(dropPin) {
     }
     return;
   }
-  var streams = [0, 80, 160, 240, 320];
+  const streams = [0, 80, 160, 240, 320];
   if (saved) {
     _mRsMyPinEmitAt = streams[0] / 1000;
     streams[0] += 80 + Math.random() * 200;
   } else {
     _mRsMyPinEmitAt = -1;
   }
-  for (var si = 0; si < _mRsPlacedPins.length; si++) {
-    var minIdx = 0;
-    for (var k = 1; k < streams.length; k++) {
+  for (let si = 0; si < _mRsPlacedPins.length; si++) {
+    let minIdx = 0;
+    for (let k = 1; k < streams.length; k++) {
       if (streams[k] < streams[minIdx]) minIdx = k;
     }
     _mRsPlacedPins[si].emitAt = streams[minIdx] / 1000;
@@ -754,18 +754,18 @@ function _mRsStartPlayback(dropPin) {
   }
   _mRsPlacedPins.sort(function(a, b) { return a.emitAt - b.emitAt; });
   _mRsPlacedPins.forEach(function(p) {
-    var baseScale = 0.6 + 0.8 * p.density;
+    const baseScale = 0.6 + 0.8 * p.density;
     p._scale    = baseScale + (Math.random() - 0.5) * 0.4;
     p._floatDur = (2.4 + Math.random() * 0.8).toFixed(2);
   });
-  var lastEmit = _mRsPlacedPins[_mRsPlacedPins.length - 1].emitAt;
+  let lastEmit = _mRsPlacedPins[_mRsPlacedPins.length - 1].emitAt;
   if (_mRsMyPinEmitAt >= 0) lastEmit = Math.max(lastEmit, _mRsMyPinEmitAt);
   _mRsDuration     = Math.min(2.5, Math.max(1.0, lastEmit + 0.5));
   _mRsEmittedCount = 0;
   _mRsCurrentTime  = 0;
   _mRsPlaying      = true;
   _mRsLastRafTs    = null;
-  var btn = document.getElementById('mRsPlayBtn');
+  const btn = document.getElementById('mRsPlayBtn');
   if (btn) btn.classList.add('playing');
   _mRsUpdateProgressUI();
   _mRsRafId = requestAnimationFrame(_mRsTickFn);
@@ -898,7 +898,6 @@ function mRsRenderPlaylist(prebuiltPool) {
     if (selected) selected.scrollIntoView({ block: 'nearest' });
   });
 }
-
 
 export {
   loadMyPins,
@@ -1151,8 +1150,8 @@ export function initReactionUI() {
     // イベントリスナー: 設定パネル開閉
     document.getElementById('mRsSettingsPanelBtn').addEventListener('click', e => {
       e.stopPropagation();
-      var panel = document.getElementById('mRsSettingsPanel');
-      var open = panel.classList.toggle('open');
+      const panel = document.getElementById('mRsSettingsPanel');
+      const open = panel.classList.toggle('open');
       document.getElementById('mRsSettingsPanelBtn').classList.toggle('open', open);
     });
 
@@ -1200,11 +1199,11 @@ export function initReactionUI() {
       seekDiv.addEventListener('pointerdown', e => {
         if (e.target.closest('button')) return;  // ボタンタップはシーク開始しない
         // ヒット判定をプログレストラック周辺（上下14px）に限定
-        var tr = track.getBoundingClientRect();
+        const tr = track.getBoundingClientRect();
         if (e.clientY < tr.top - 14 || e.clientY > tr.bottom + 14) return;
         // フェードタイマーをキャンセルし表示を維持
         if (_mRsSeekFadeTimer) { clearTimeout(_mRsSeekFadeTimer); _mRsSeekFadeTimer = null; }
-        var seekEl = document.getElementById('mRsSeek');
+        const seekEl = document.getElementById('mRsSeek');
         if (seekEl) seekEl.classList.remove('faded');
         // 再生中なら一時停止
         if (_mRsPlaying) {
@@ -1215,7 +1214,7 @@ export function initReactionUI() {
         _dragging = true;
         _lastSeekX = e.clientX;
         track.classList.add('dragging');
-        var _pl = document.getElementById('mRsPinsLayer');
+        const _pl = document.getElementById('mRsPinsLayer');
         if (_pl) _pl.classList.add('rs-seeking');
         seekDiv.setPointerCapture(e.pointerId);
         _seekFull(e.clientX);  // タップ時は即時フル更新
@@ -1230,7 +1229,7 @@ export function initReactionUI() {
         if (_dragging) {
           _dragging = false;
           track.classList.remove('dragging');
-          var pl = document.getElementById('mRsPinsLayer');
+          const pl = document.getElementById('mRsPinsLayer');
           if (pl) pl.classList.remove('rs-seeking');
           _seekFull(_lastSeekX);
           _mRsShowOverlay();
@@ -1239,7 +1238,7 @@ export function initReactionUI() {
       seekDiv.addEventListener('pointercancel', () => {
         _dragging = false;
         track.classList.remove('dragging');
-        var pl = document.getElementById('mRsPinsLayer');
+        const pl = document.getElementById('mRsPinsLayer');
         if (pl) pl.classList.remove('rs-seeking');
       });
     })();
@@ -1255,7 +1254,7 @@ export function initReactionUI() {
       if (!_mRsCurrentVideoId) return;
       // フェードタイマーをキャンセルし表示を復元
       if (_mRsSeekFadeTimer) { clearTimeout(_mRsSeekFadeTimer); _mRsSeekFadeTimer = null; }
-      var seekEl2 = document.getElementById('mRsSeek');
+      const seekEl2 = document.getElementById('mRsSeek');
       if (seekEl2) seekEl2.classList.remove('faded');
       if (!_mRsPlaying) {
         if (_mRsCurrentTime >= _mRsDuration) {
@@ -1287,7 +1286,7 @@ export function initReactionUI() {
     // フルスクリーン変更時のボタンアイコン更新（webkit prefix 対応）
     ['fullscreenchange', 'webkitfullscreenchange'].forEach(evName => {
       document.addEventListener(evName, function() {
-        var btn = document.getElementById('mRsFullscreenBtn');
+        const btn = document.getElementById('mRsFullscreenBtn');
         if (!btn) return;
         btn.innerHTML = (document.fullscreenElement || document.webkitFullscreenElement)
           ? _M_SVG_FULLSCREEN_EXIT

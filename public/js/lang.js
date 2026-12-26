@@ -11,7 +11,7 @@ function rebuildLangDialog() {
   let extCodes = [];
   try {
     extCodes = JSON.parse(localStorage.getItem('thumb-ext-langs') || '[]').map(function (x) { return x.code; });
-  } catch (e) {}
+  } catch {}
 
   getRegisteredLangs().forEach(function (langItem) {
     const code  = langItem.code;
@@ -36,7 +36,7 @@ function rebuildLangDialog() {
           const saved = JSON.parse(localStorage.getItem('thumb-ext-langs') || '[]')
             .filter(function (x) { return x.code !== delCode; });
           localStorage.setItem('thumb-ext-langs', JSON.stringify(saved));
-        } catch (err) {}
+        } catch {}
         unregisterLang(delCode);
         if (_lang === delCode) applyLang('ja');
         if (typeof _normalizeSortBtnWidths === 'function') { _normalizeSortBtnWidths(); }
@@ -186,7 +186,7 @@ function closePopover() {
           if (typeof _listMode !== 'undefined' && _listMode === 'grid') { renderListGrid(); } else { renderList(); }
         }
         closePopover();
-      } catch (e) {
+      } catch {
         alert(t('lang-err'));
       }
     }

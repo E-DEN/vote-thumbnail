@@ -6,7 +6,7 @@
 
 // ピンカラーパレット [key, light, dark]
 // key: アクセントカラー / light: 低密度ピン / dark: 高密度ピン
-var PIN_PALETTES = {
+const PIN_PALETTES = {
   '#ec4899': ['#ec4899', '#f472b6', '#db2777'],  // pink:   key→light→dark
   '#00b0f4': ['#00b0f4', '#38bdf8', '#0284c7'],  // sky
   '#57f287': ['#57f287', '#4ade80', '#16a34a'],  // green
@@ -15,9 +15,9 @@ var PIN_PALETTES = {
 };
 
 // ピン落下アニメーション定数
-var PIN_DROP_HEIGHT  = 55;    // px: ピン落下高さ
-var PIN_DROP_SPEED   = 1.5;   // s:  落下アニメーション時間
-var PIN_FADE_IN_FRAC = 0.05;  // Web Animations フェードイン開始割合
+const PIN_DROP_HEIGHT  = 55;    // px: ピン落下高さ
+const PIN_DROP_SPEED   = 1.5;   // s:  落下アニメーション時間
+const PIN_FADE_IN_FRAC = 0.05;  // Web Animations フェードイン開始割合
 
 // density (0-1) とパレット [key, light, dark] からピン色を RGB 文字列で返す
 function pinColorFromDensity(d, palette) {
