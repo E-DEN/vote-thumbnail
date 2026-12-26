@@ -21,11 +21,6 @@ export function applyPinPalette() {
   wrap.style.setProperty('--pin-c2', palette[2]);
 }
 
-// KDE 重み計算 → reactions-utils.js の pinComputeKde に委譲
-function reactionsComputeKde(pins) {
-  return pinComputeKde(pins);
-}
-
 // --- ReactionPin ---
 export function reactionsClamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -45,7 +40,7 @@ async function loadReactionSeeds(videoId) {
     // 本物のピンが 2 件以上、またはトグル OFF ならダミー補完しない
     const _realTotal = rs.pins.length + (data.my_pin ? 1 : 0);
     if (rs.dummyEnabled && data.demo_fill && _realTotal < 2) pinFillDummy(rs.pins, 30);
-    rs.kde  = reactionsComputeKde(rs.pins);
+    rs.kde  = pinComputeKde(rs.pins);
     // サーバーから自分のピンを復元（ローカルに未保存の場合）
     if (data.my_pin && !rs.myPins[videoId]) {
       rs.myPins[videoId] = { x: data.my_pin.x, y: data.my_pin.y };

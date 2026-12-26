@@ -87,23 +87,13 @@ function mRsApplyPalette() {
   wrap.style.setProperty('--pin-c2', palette[2]);
 }
 
-// KDE 重み計箁EↁEreactions-utils.js の pinComputeKde に委譲
-function mRsComputeKde(pins) {
-  return pinComputeKde(pins);
-}
-
-// ダミーピン補完 → reactions-utils.js の pinFillDummy に委譲
-function _mRsFillDummyPins(pins) {
-  pinFillDummy(pins, 30);
-}
-
-// 表示ピン一覧を構篁EↁEreactions-utils.js の pinBuildPlaced に委譲
+// 表示ピン一覧を構築する (reactions-utils.js の pinBuildPlaced)
 function mRsBuildPlacedPins(count) {
   if (count == null) count = _mRsMaxPins;
   return pinBuildPlaced(_mRsPins, count);
 }
 
-// ピン DOM 要素を生戁EↁEreactions-utils.js の pinMakeElement に委譲
+// ピン DOM 要素を生成する (reactions-utils.js の pinMakeElement)
 function mRsMakePinEl(x, y, density, skipDropAnim, pinProps) {
   return pinMakeElement(x, y, density, skipDropAnim, pinProps, PIN_PALETTES[_mRsPinColor] || PIN_PALETTES['#ec4899']);
 }
@@ -305,7 +295,7 @@ function mRsShowMyPin(x, y, withAnim, onLanded, dropSpeed) {
         if (e.animationName !== 'reactionsPinDrop') return;
         _mRsMyPinOnDrop = null;
         // CSS アニメーションは style 書き換えで直接切り替え（cancel 不要）
-        // ↁEreactionsPinDrop の fill: forwards が外れる空白フレームでピンぁE
+        // reactionsPinDrop の fill: forwards が外れる空白フレームでピンが
         //   45px ずれるバグを回避する
         pin.style.animation = 'reactionsPinFloat ' + floatDur + ' ease-in-out infinite';
         svg.style.animation = '';
@@ -390,8 +380,8 @@ async function mRsOpenMode(videoId) {
       _mRsPins = data.pins || [];
       // 本物のピンが 2 件以上あればダミー補完しない
       const _realTotal = _mRsPins.length + (data.my_pin ? 1 : 0);
-      if (_mRsDummyEnabled && (data.demo_fill || /^(localhost|127\.|192\.168\.)/.test(location.hostname)) && _realTotal < 2) _mRsFillDummyPins(_mRsPins);
-      _mRsKde  = mRsComputeKde(_mRsPins);
+      if (_mRsDummyEnabled && (data.demo_fill || /^(localhost|127\.|192\.168\.)/.test(location.hostname)) && _realTotal < 2) pinFillDummy(_mRsPins, 30);
+      _mRsKde  = pinComputeKde(_mRsPins);
       if (data.my_pin && !_mRsMyPins[videoId]) {
         _mRsMyPins[videoId] = { x: data.my_pin.x, y: data.my_pin.y };
       }
@@ -746,7 +736,7 @@ function _mRsStartPlayback(dropPin) {
   _mRsRafId = requestAnimationFrame(_mRsTickFn);
 }
 
-// --- プレイリスト用ソーチE---
+// --- プレイリスト用ソート ---
 
 function _mRsBuildSortedPool() {
   return sortVideos(filteredVideos(), _mRsSortOrder, _mRsSortDir);
