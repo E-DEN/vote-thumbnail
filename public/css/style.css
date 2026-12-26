@@ -1896,7 +1896,6 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   transform: scale(1.06) translate3d(calc(var(--px, 0) * -2.5%), calc(var(--py, 0) * -2.5%), 0);
   will-change: transform;
   backface-visibility: hidden;
-  transition: transform 0.7s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 .gallery-overlay {
   position: absolute;
@@ -2133,7 +2132,6 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   transform: scale(1.06) translate3d(calc(var(--px, 0) * -2.5%), calc(var(--py, 0) * -2.5%), 0);
   will-change: transform;
   backface-visibility: hidden;
-  transition: transform 0.7s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 #listGrid.mode-shorts .gallery-cell--short .gallery-overlay {
   opacity: 0;
