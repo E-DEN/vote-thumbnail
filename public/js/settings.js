@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+import { rebuildLangDialog } from './lang.js';
 import { state, LS_CHANNELS, LS_SIDEBAR_ORDER, LS_API_KEY, LS_RSS_ONLY } from './state.js';
 import { loadChannels, saveChannels } from './storage.js';
 import { loadSidebarOrder } from './sidebar-order.js';

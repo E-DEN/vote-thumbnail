@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { state, LS_CAT } from './state.js';
 import { saveChannels, fetchChannelVideos } from './storage.js';
 import { showToast } from './toast.js';

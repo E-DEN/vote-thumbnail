@@ -5,6 +5,8 @@ const _M_PLACEHOLDER_SVG_MONITOR = '<svg viewBox="0 0 24 24" fill="none" stroke=
 function _mRsPlaceholderHtml(text) {
   return _M_PLACEHOLDER_SVG_MONITOR + '<p>' + text + '</p>';
 }
+import { t } from '../../js/i18n.js';
+import { PIN_PALETTES, PIN_DROP_HEIGHT, PIN_DROP_SPEED, PIN_FADE_IN_FRAC, pinColorFromDensity, pinComputeKde, pinBuildPlaced, pinMakeElement, pinFillDummy } from '../../js/reactions-utils.js';
 import { state } from '../../js/state.js';
 import { filteredVideos } from '../../js/storage.js';
 import { getRating } from '../../js/rating.js';
@@ -92,9 +94,6 @@ let _mRsPlacedPins   = [];
 let _mRsEmittedCount = 0;
 let _mRsMyPinEmitAt  = -1;
 let _mRsMyPinEmitted = false;
-
-// PIN_PALETTES / PIN_DROP_HEIGHT / PIN_DROP_SPEED / PIN_FADE_IN_FRAC は
-// reactions-utils.js でグローバル定義済み
 
 function mRsApplyPalette() {
   const wrap = document.getElementById('mRsImgWrap');

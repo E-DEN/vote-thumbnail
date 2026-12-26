@@ -23,6 +23,32 @@ export default [
         fetch: 'readonly',
         alert: 'readonly',
         confirm: 'readonly',
+        location: 'readonly',
+        history: 'readonly',
+        navigator: 'readonly',
+        performance: 'readonly',
+        getComputedStyle: 'readonly',
+        atob: 'readonly',
+        btoa: 'readonly',
+        Blob: 'readonly',
+        FileReader: 'readonly',
+        TextEncoder: 'readonly',
+        TextDecoder: 'readonly',
+        CompressionStream: 'readonly',
+        DecompressionStream: 'readonly',
+        Image: 'readonly',
+        Path2D: 'readonly',
+        Node: 'readonly',
+        CSS: 'readonly',
+        CSSAnimation: 'readonly',
+        CustomEvent: 'readonly',
+        MouseEvent: 'readonly',
+        MutationObserver: 'readonly',
+        ResizeObserver: 'readonly',
+        IntersectionObserver: 'readonly',
+        // CDN / classic script で読み込まれるライブラリ
+        lucide: 'readonly',
+        anime: 'readonly',
       },
     },
     rules: {
@@ -45,22 +71,13 @@ export default [
       // == 禁止・=== 必須（null チェックのみ例外）
       'eqeqeq': ['error', 'always', { null: 'ignore' }],
 
+      // --- 未定義変数 ---
+      // 暗黙のグローバル参照 (読み込み順依存) を防ぐ
+      'no-undef': 'error',
+
       // --- 未使用変数 ---
       // _ プレフィックスの引数は意図的なので警告対象外
       'no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
-    },
-  },
-  {
-    // <script> で読み込まれ、トップレベル宣言が他ファイルからグローバル参照される
-    files: [
-      'public/js/i18n.js',
-      'public/js/lang.js',
-      'public/js/reactions-utils.js',
-      'public/js/depth-gallery.js',
-    ],
-    languageOptions: { sourceType: 'script' },
-    rules: {
-      'no-unused-vars': ['warn', { vars: 'local', argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },
 ];

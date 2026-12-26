@@ -1,5 +1,6 @@
 // format.js — 表示用フォーマットユーティリティ
-// t() は i18n.js が window グローバルとして登録する（ES module からも参照可）
+
+import { t } from './i18n.js';
 
 /** 再生数を短縮表記する（例: 1,234,567 → "123万回視聴"） */
 export function formatViews(n) {

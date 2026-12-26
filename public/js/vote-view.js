@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { filteredVideos } from './storage.js';
 import { getVotePair, setVotePair, pickPair, _playedPairs, _pairKey } from './rating.js';
 
@@ -34,29 +35,23 @@ export function updatePaceGauge() {
   lbl.textContent = t(level.labelKey);
 }
 
-// _currentVotePair の get/set を rating.js の getVotePair/setVotePair に委譲
-Object.defineProperty(window, '_currentVotePair', {
-  get() { return getVotePair(); },
-  set(v) { setVotePair(v); },
-  configurable: true,
-});
-
 // --- 傾き強度 ---
 const _tiltScale = 0.5;
 
 export function renderVote() {
   // 投票後または初回のみ新ペアを抽選。画面戻りではそのまま表示。
   // リロード復元時: ペアの動画が現在のリストに存在するか検証
-  if (_currentVotePair) {
+  const current = getVotePair();
+  if (current) {
     const ids = new Set(filteredVideos().map(v => v.id));
-    if (!ids.has(_currentVotePair[0].id) || !ids.has(_currentVotePair[1].id)) {
-      _currentVotePair = null;
+    if (!ids.has(current[0].id) || !ids.has(current[1].id)) {
+      setVotePair(null);
     }
   }
-  if (!_currentVotePair) {
-    _currentVotePair = pickPair(filteredVideos);
+  if (!getVotePair()) {
+    setVotePair(pickPair(filteredVideos));
   }
-  const pair = _currentVotePair;
+  const pair = getVotePair();
   const container = document.getElementById('votePair');
   const _voteCounter = document.querySelector('.vote-counter');
   const _votePace    = document.querySelector('.vote-pace-wrap');
@@ -194,8 +189,9 @@ export function renderVote() {
 // カード再利用版のクリックハンドラ（委譲）
 document.addEventListener('click', function(e) {
   const card = e.target.closest('#votePair .vote-card');
-  if (!card || !_currentVotePair) return;
-  const [pairA, pairB] = _currentVotePair;
+  const votePair = getVotePair();
+  if (!card || !votePair) return;
+  const [pairA, pairB] = votePair;
   const isA = card.dataset.id === pairA.id;
   const winner = isA ? pairA : pairB;
   const loser  = isA ? pairB : pairA;
@@ -211,6 +207,6 @@ document.addEventListener('click', function(e) {
       c.appendChild(ov);
     }
   });
-  _currentVotePair = null;
+  setVotePair(null);
   setTimeout(renderVote, 500);
 });

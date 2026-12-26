@@ -559,15 +559,11 @@
     </div>
   </div>
 
-  <script src="../js/i18n.js"></script>
-  <script>
-    // i18n.js 読み込み直後に言語を即時適用（module スクリプトより先に実行してFOUCを防ぐ）
-    (function() {
-      var lang = localStorage.getItem('thumb-lang') || 'ja';
-      if (typeof applyLang === 'function') applyLang(lang);
-    })();
+  <script type="module">
+    // module スクリプト (app.js) より先に言語を適用して FOUC を防ぐ
+    import { applyLang } from '../js/i18n.js';
+    applyLang(localStorage.getItem('thumb-lang') || 'ja');
   </script>
-  <script src="../js/reactions-utils.js"></script>
   <script type="module" src="js/app.js"></script>
 
   <!-- フォルダ名ダイアログ -->

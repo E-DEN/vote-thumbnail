@@ -1,32 +1,33 @@
 // i18n 翻訳エンジン
 // 組み込み言語: ja（日本語）、en（英語）
 //
-// 言語を追加するには、別スクリプトで registerLang('XX', '表示名', {...}) を呼び、
-// index.html の app.js より前に読み込む。
+// 言語を追加するには registerLang('XX', '表示名', {...}) を呼ぶ。
 
-const _I18N_DICTS  = {};
+export const _I18N_DICTS  = {};
 const _I18N_LABELS = {};
 
-function registerLang(code, label, dict) {
+export function registerLang(code, label, dict) {
   _I18N_DICTS[code]  = dict;
   _I18N_LABELS[code] = label;
 }
 
-function getRegisteredLangs() {
+export function getRegisteredLangs() {
   return Object.keys(_I18N_DICTS).map(code => ({ code, label: _I18N_LABELS[code] || code }));
 }
 
-function unregisterLang(code) {
+export function unregisterLang(code) {
   delete _I18N_DICTS[code];
   delete _I18N_LABELS[code];
 }
 
-// var: app.js から単純代入で更新できるようにするため
 let _lang = localStorage.getItem('thumb-lang') || 'ja';
 
+export function getLang() { return _lang; }
+
 // {key} プレースホルダーに vars を展開して返す
-function t(key, vars) {
-  let str = (_I18N_DICTS[_lang] || _I18N_DICTS['ja'] || {})[key] || key;
+export function t(key, vars) {
+  const translated = (_I18N_DICTS[_lang] || _I18N_DICTS['ja'] || {})[key];
+  let str = translated !== undefined ? translated : key;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
       str = str.replace(new RegExp('\\{' + k + '\\}', 'g'), String(v));
@@ -36,7 +37,7 @@ function t(key, vars) {
 }
 
 // data-i18n* 属性を持つ全 DOM 要素に適用する
-function applyLang(lang) {
+export function applyLang(lang) {
   _lang = lang;
   localStorage.setItem('thumb-lang', lang);
   document.documentElement.lang = lang;
@@ -535,7 +536,7 @@ registerLang('en', 'English', {
 // ── 外部言語: JSON インポート ───────────────────────────────────
 
 // JSON テキストを解析して言語を登録し localStorage に永続化する
-function loadLangJSON(jsonText) {
+export function loadLangJSON(jsonText) {
   const data = JSON.parse(jsonText.replace(/^\uFEFF/, ''));
   const { code, label, dict } = data;
   if (!code || !label || typeof dict !== 'object' || Array.isArray(dict)) {
@@ -561,7 +562,7 @@ function loadLangJSON(jsonText) {
 })();
 
 // 組み込み ja のキーをもとに空テンプレート JSON をダウンロードする
-function downloadLangTemplate() {
+export function downloadLangTemplate() {
   const keys = Object.keys(_I18N_DICTS['ja'] || {});
   const en = _I18N_DICTS['en'] || {};
   const dict = {};

@@ -1,5 +1,6 @@
 // mobile/js/app.js
 // モバイル専用アプリケーションロジック
+import { t, applyLang } from '../../js/i18n.js';
 import { state, LS_CAT, LS_SORT, LS_CHANNELS, LS_API_KEY, LS_RSS_ONLY, LS_SIDEBAR_ORDER, WASHOKU_PALETTE } from '../../js/state.js';
 import { loadRating, applyVoteLocal, syncVoteToServer, getVotePair, setVotePair, pickPair, _playedPairs, _pairKey, getRating, getWins, getBattles } from '../../js/rating.js';
 import { loadChannels, saveChannels, loadVideosForChannel, saveVideosForChannel, fetchChannelVideos, filteredVideos } from '../../js/storage.js';
@@ -2033,8 +2034,8 @@ function mOpenSub(name) {
   const titleEl = document.getElementById('mSetSubTitle');
   if (titleEl) {
     const labels = {
-      apikey: typeof t === 'function' ? t('settings-tab-apikey') : 'APIキー',
-      data: typeof t === 'function' ? t('settings-tab-data') : 'データ'
+      apikey: t('settings-tab-apikey'),
+      data: t('settings-tab-data')
     };
     titleEl.textContent = labels[name] || name;
   }
@@ -2121,10 +2122,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // テーマ・言語を localStorage から復元
   applyTheme(currentTheme);
 
-  if (typeof applyLang === 'function') {
-    const savedLang = localStorage.getItem('thumb-lang') || 'ja';
-    applyLang(savedLang);
-  }
+  applyLang(localStorage.getItem('thumb-lang') || 'ja');
 
   // チャンネル・レーティングをロード
   loadChannels();
@@ -2422,11 +2420,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // 設定モーダル: 言語切り替え
   document.getElementById('mLangBtnJa').addEventListener('click', function() {
-    if (typeof applyLang === 'function') applyLang('ja');
+    applyLang('ja');
     mSyncLangSeg();
   });
   document.getElementById('mLangBtnEn').addEventListener('click', function() {
-    if (typeof applyLang === 'function') applyLang('en');
+    applyLang('en');
     mSyncLangSeg();
   });
 
@@ -2447,18 +2445,18 @@ document.addEventListener('DOMContentLoaded', function() {
     const statusEl = document.getElementById('mApikeyStatus');
     const val = input.value.trim();
     if (!val) {
-      if (statusEl) { statusEl.textContent = typeof t === 'function' ? t('apikey-err-empty') : 'APIキーを入力してください'; statusEl.style.color = 'var(--err)'; }
+      if (statusEl) { statusEl.textContent = t('apikey-err-empty'); statusEl.style.color = 'var(--err)'; }
       return;
     }
     if (!/^AIzaSy[A-Za-z0-9_-]{33}$/.test(val)) {
-      if (statusEl) { statusEl.textContent = typeof t === 'function' ? t('apikey-err-format') : 'APIキーの形式が正しくありません'; statusEl.style.color = 'var(--err)'; }
+      if (statusEl) { statusEl.textContent = t('apikey-err-format'); statusEl.style.color = 'var(--err)'; }
       return;
     }
     localStorage.setItem(LS_API_KEY, val);
     const delBtn = document.getElementById('mApikeyDelete');
     if (delBtn) delBtn.hidden = false;
     if (statusEl) {
-      statusEl.textContent = typeof t === 'function' ? t('apikey-saved') : '保存しました';
+      statusEl.textContent = t('apikey-saved');
       statusEl.style.color = 'var(--ok)';
       setTimeout(() => { statusEl.textContent = ''; statusEl.style.color = ''; }, 2000);
     }
@@ -2500,7 +2498,7 @@ document.addEventListener('DOMContentLoaded', function() {
     URL.revokeObjectURL(url);
     const statusEl = document.getElementById('mDataStatus');
     if (statusEl) {
-      statusEl.textContent = typeof t === 'function' ? t('settings-data-exported') : 'エクスポートしました';
+      statusEl.textContent = t('settings-data-exported');
       statusEl.style.color = '';
       setTimeout(() => { statusEl.textContent = ''; }, 2000);
     }
@@ -2527,12 +2525,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         renderChannelPanel();
         if (statusEl) {
-          statusEl.textContent = typeof t === 'function' ? t('settings-data-imported') : 'インポートしました';
+          statusEl.textContent = t('settings-data-imported');
           statusEl.style.color = 'var(--ok)';
         }
       } catch {
         if (statusEl) {
-          statusEl.textContent = typeof t === 'function' ? t('settings-data-import-err') : 'インポートに失敗しました';
+          statusEl.textContent = t('settings-data-import-err');
           statusEl.style.color = 'var(--err)';
         }
       }

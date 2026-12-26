@@ -1,3 +1,6 @@
+import { t, getLang, applyLang, _I18N_DICTS } from './i18n.js';
+import { PIN_PALETTES, PIN_DROP_HEIGHT, PIN_DROP_SPEED, PIN_FADE_IN_FRAC, pinColorFromDensity, pinComputeKde, pinBuildPlaced, pinMakeElement, pinFillDummy } from './reactions-utils.js';
+import { initDepthGallery, destroyDepthGallery, getDepthGalleryScroll } from './depth-gallery.js';
 import { state, LS_CAT, LS_SORT, LS_HEATMAP_VISIBLE } from './state.js';
 import { loadRating as loadRatingCore, applyVoteLocal, syncVoteToServer } from './rating.js';
 import { loadChannels, saveChannels, fetchChannelVideos, filteredVideos } from './storage.js';
@@ -384,6 +387,15 @@ function buildPlacedPins(limit) {
   return pinBuildPlaced(_reactionsPins, limit != null ? limit : REACTIONS_MAX_PINS);
 }
 
+// max=1: 自分ピンがある動画ではコミュニティピンを出さない。自分ピンがなければ 1 件表示
+function _communityLimit(max) {
+  if (max === 0) return 0;
+  return _reactionsMyPins[_reactionsCurrentVideoId] ? Math.max(0, max - 1) : max;
+}
+
+// ミュート状態 (ピン表示 OFF / 最大ピン数 0 のとき true)
+let _mutedAll = false;
+
 function startReactionsLoop() {
   _reactionsActive = false;
   const pinsLayer = document.getElementById('reactionsPinsLayer');
@@ -609,8 +621,8 @@ function openReactionsMode(videoId) {
 function openModalReactions(v) {
   if (currentView !== 'reaction') _prevView = currentView;
   // デプスギャラリーからの遷移時はスクロール位置を保存
-  if (currentView === 'ranking' && typeof window.getDepthGalleryScroll === 'function') {
-    setDepthScrollSaved(window.getDepthGalleryScroll());
+  if (currentView === 'ranking') {
+    setDepthScrollSaved(getDepthGalleryScroll());
   }
   const img = document.getElementById('reactionsImg');
   img.onload = function() {
@@ -721,7 +733,7 @@ configureListView({
   buildPinDot: _buildPinDot,
   openModalReactions,
   getI18nDicts: () => _I18N_DICTS,
-  destroyDepthGallery: typeof destroyDepthGallery === 'function' ? destroyDepthGallery : null,
+  destroyDepthGallery,
 });
 
 configureRankingView({
@@ -730,8 +742,8 @@ configureRankingView({
   buildVideoMeta: _buildVideoMeta,
   buildPinDot: _buildPinDot,
   openModalReactions,
-  initDepthGallery: typeof initDepthGallery === 'function' ? initDepthGallery : null,
-  destroyDepthGallery: typeof destroyDepthGallery === 'function' ? destroyDepthGallery : null,
+  initDepthGallery,
+  destroyDepthGallery,
 });
 
 configureVoteView({
@@ -930,7 +942,7 @@ function init() {
       _rankListBtn.classList.add('active');
       _rankDepthBtn.classList.remove('active');
       document.getElementById('rankingScreen').classList.remove('depth-mode');
-      if (typeof destroyDepthGallery === 'function') destroyDepthGallery();
+      destroyDepthGallery();
       _syncRankDepthControls();
       renderRanking();
     });
@@ -1016,7 +1028,7 @@ function init() {
   });
 
   applyTheme(currentTheme);
-  applyLang(_lang);
+  applyLang(getLang());
   _normalizeSortBtnWidths();
   if (typeof lucide !== 'undefined') lucide.createIcons();
 
@@ -1684,12 +1696,6 @@ document.getElementById('catFilter').addEventListener('click', e => {
     progressThumb.style.left = pct + '%';
     timeLabel.textContent = _fmtTime(_currentTime) + ' / ' + _fmtTime(_duration);
   }
-  // max=1: 自分ピンがある動画ではコミュニティピンを出さない。自分ピンがなければ 1 件表示
-  function _communityLimit(max) {
-    if (max === 0) return 0;
-    return _reactionsMyPins[_reactionsCurrentVideoId] ? Math.max(0, max - 1) : max;
-  }
-
   function _emitPinsUpTo(time) {
     const pinsLayer = document.getElementById('reactionsPinsLayer');
     if (!pinsLayer) return;
@@ -2016,7 +2022,6 @@ document.getElementById('catFilter').addEventListener('click', e => {
   });
 
   // ---- 音量UI: 好きピン表示状態を反映 ----
-  let _mutedAll = false;
   function _updateVolUI() {
     const displayVol = _mutedAll ? 0 : _vol;
     volFill.style.height  = displayVol + '%';

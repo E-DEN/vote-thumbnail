@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { state } from './state.js';
 import { filteredVideos, loadVideosForChannel } from './storage.js';
 import { formatViews, formatRelTime } from './format.js';
