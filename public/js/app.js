@@ -1,6 +1,6 @@
 import { state, LS_CAT, LS_SORT, LS_HEATMAP_VISIBLE } from './state.js';
 import { loadRating as loadRatingCore, applyVoteLocal, syncVoteToServer } from './rating.js';
-import { loadChannels, saveChannels, loadVideosForChannel, fetchChannelVideos, filteredVideos } from './storage.js';
+import { loadChannels, saveChannels, fetchChannelVideos, filteredVideos } from './storage.js';
 import { loadSidebarOrder } from './sidebar-order.js';
 import { configureSidebarDrag, initSidebarDrag } from './sidebar-drag.js';
 import { currentView, CAT_VIEWS, configureRouter, parseHash, renderCurrentView, showView } from './router.js';
@@ -58,8 +58,7 @@ import {
   _buildReactionsVideoMeta,
 } from './video-meta.js';
 
-// ratingData と channels はオブジェクトのエイリアス（参照が同一なので変更は state に反映される）
-const ratingData = state.ratingData;
+// channels はオブジェクトのエイリアス（参照が同一なので変更は state に反映される）
 const channels   = state.channels;
 
 // ---
@@ -121,19 +120,6 @@ function reactionsComputeKde(pins) {
   return pinComputeKde(pins);
 }
 
-// KDE重み付きルーレットサンプリング → 実ピン座標を返す
-function reactionsSampleFromKde() {
-  if (!_reactionsKde || _reactionsPins.length === 0) return null;
-  const r   = Math.random() * _reactionsKde.total;
-  const cum = _reactionsKde.cum;
-  let lo = 0, hi = cum.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (cum[mid] < r) lo = mid + 1; else hi = mid;
-  }
-  return _reactionsPins[lo];
-}
-
 function applyVote(winnerId, loserId) {
   applyVoteLocal(winnerId, loserId);
   state.voteTotal++;
@@ -172,21 +158,6 @@ function _pollRefresh() {
 function loadRating() {
   loadRatingCore();
   document.getElementById('voteCount').textContent = state.voteTotal;
-}
-
-// --- チャンネルデータをアプリにロード ---
-function loadChannelVideos(key) {
-  const videos = loadVideosForChannel(key);
-  if (!videos?.length) return false;
-  state.allVideos = videos;
-  const counts = { videos: 0, shorts: 0, live: 0 };
-  state.allVideos.forEach(v => { if (counts[v.category] !== undefined) counts[v.category]++; });
-  state.currentCat = counts.live >= counts.videos && counts.live >= counts.shorts ? 'live'
-             : counts.shorts > counts.videos ? 'shorts' : 'videos';
-  document.querySelectorAll('.cat-seg-btn').forEach(b => {
-    b.classList.toggle('active', b.dataset.cat === state.currentCat);
-  });
-  return true;
 }
 
 // カテゴリに動画が0件のとき共通の空状態UIを指定コンテナに描画する
@@ -273,13 +244,6 @@ async function selectChannel(key) {
 // --- ReactionPin ---
 function reactionsClamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
-function reactionsRandGauss() {
-  let u = 0, g = 0;
-  while (u === 0) u = Math.random();
-  while (g === 0) g = Math.random();
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * g);
-}
-
 async function loadMyPins() {
   try {
     const resp = await fetch('/api/pins/my?session=' + encodeURIComponent(_reactionsSessionId));
@@ -319,11 +283,6 @@ async function postReaction(videoId, x, y) {
       body: JSON.stringify({ video_id: videoId, session_id: _reactionsSessionId, x, y }),
     });
   } catch { /* サイレント失敗 */ }
-}
-
-// ピンをグリッドでクラスタリング → reactions-utils.js の pinComputeClusters に委譲
-function computeReactionClusters(pins) {
-  return pinComputeClusters(pins);
 }
 
 // ヒートマップ用 offscreen canvas（ピン度数取得に常時使用）
@@ -398,28 +357,6 @@ function renderReactionsHeatmap() {
 let REACTIONS_MAX_PINS = parseInt(localStorage.getItem(LS_MAX_PINS), 10) || 10;
 const LS_DUMMY_ENABLED = 'thumb-rs-dummy';
 let _rsDummyEnabled = localStorage.getItem(LS_DUMMY_ENABLED) !== 'false';
-
-function setSquashIntensity(v) {
-  const sx = (1 + 0.24 * v).toFixed(3);
-  const sy = Math.max(0.6, 1 - 0.20 * v).toFixed(3);
-  const rule = '@keyframes reactionsPinSvgSquash {' +
-    '0%{transform:none}' +
-    '6%{transform:scaleX(' + sx + ') scaleY(' + sy + ');animation-timing-function:cubic-bezier(0.2,0,0.4,1)}' +
-    '14%{transform:none}' +
-    '100%{transform:none}}';
-  for (let _si = 0; _si < document.styleSheets.length; _si++) {
-    try {
-      const _rules = document.styleSheets[_si].cssRules;
-      for (let _ri = 0; _ri < _rules.length; _ri++) {
-        if (_rules[_ri].name === 'reactionsPinSvgSquash') {
-          document.styleSheets[_si].deleteRule(_ri);
-          document.styleSheets[_si].insertRule(rule, _ri);
-          return;
-        }
-      }
-    } catch {}
-  }
-}
 
 function _pinColorFromDensity(d) {
   return pinColorFromDensity(d, PIN_PALETTES[_reactionsPinColor] || PIN_PALETTES['#ec4899']);
@@ -502,13 +439,6 @@ function startReactionsResizeObserver() {
     }
   });
   _reactionsResizeObserver.observe(wrap);
-}
-
-function stopReactionsResizeObserver() {
-  if (_reactionsResizeObserver) {
-    _reactionsResizeObserver.disconnect();
-    _reactionsResizeObserver = null;
-  }
 }
 
 function _stopMyPin() {
@@ -675,44 +605,6 @@ function openReactionsMode(videoId) {
   });
 }
 
-function closeReactionsMode() {
-  _reactionsActive = false;
-  stopReactionsResizeObserver();
-  document.getElementById('reactionsPinsLayer').innerHTML = '';
-  _stopMyPin();
-  const imgWrap = document.getElementById('reactionsImgWrap');
-  if (imgWrap) imgWrap.classList.remove('heatmap-visible');
-  if (currentView === 'reaction') {
-    showView(_prevView || 'list');
-  }
-}
-
-let _modalCurrentV = null;
-function openThumbModal({ v, idx, rating, wins, battles, wr, barPct, videoUrl, medal }) {
-  _modalCurrentV = v;
-  _reactionsCurrentVideoId = v.id;
-  closeReactionsMode();
-  const modal = document.getElementById('thumbModal');
-  document.getElementById('modalImg').src = v.thumb;
-  document.getElementById('modalImg').onerror = function() { this.src = `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`; };
-  document.getElementById('modalBadge').textContent = medal;
-  document.getElementById('modalTitle').textContent = v.title;
-  document.getElementById('modalStats').innerHTML =
-    `<div><strong>${Math.round(rating)}</strong><br>${t('rank-rating')}</div>` +
-    `<div><strong>${battles}</strong><br>${t('rank-battles')}</div>` +
-    `<div><strong>${wins}</strong><br>${t('rank-wins')}</div>` +
-    (battles > 0 ? `<div><strong>${wr}%</strong><br>${t('rank-winrate')}</div>` : '') +
-    `<div><strong>#${idx + 1}</strong><br>${t('rank-position')}</div>`;
-  document.getElementById('modalYtBtn').href = videoUrl;
-  modal.classList.add('open');
-  document.body.style.overflow = 'hidden';
-}
-
-function closeThumbModal() {
-  document.getElementById('thumbModal').classList.remove('open');
-  document.body.style.overflow = '';
-}
-
 // ギャラリーからリアクション全画面で開く
 function openModalReactions(v) {
   if (currentView !== 'reaction') _prevView = currentView;
@@ -798,7 +690,7 @@ function renderReactionsPlaylist(selectedId) {
   if (rsToolbar)   rsToolbar.style.display   = '';
   if (rsVideoInfo) rsVideoInfo.style.display = '';
   if (placeholder) placeholder.style.display = 'none';
-  pool.forEach(function(v, i) {
+  pool.forEach(function(v) {
     const card = document.createElement('div');
     card.className = 'rs-playlist-card' + (v.id === selectedId ? ' selected' : '');
     card.dataset.vid = v.id;
@@ -822,23 +714,6 @@ function renderReactionsPlaylist(selectedId) {
   if (selected) requestAnimationFrame(function() { selected.scrollIntoView({ block: 'nearest' }); });
 }
 
-document.getElementById('modalClose').addEventListener('click', closeThumbModal);
-document.getElementById('thumbModal').addEventListener('click', e => {
-  if (e.target === document.getElementById('thumbModal')) closeThumbModal();
-});
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    closeThumbModal();
-  }
-});
-document.getElementById('modalReactionsBtn').addEventListener('click', function() {
-  if (!_modalCurrentV) return;
-  const v = _modalCurrentV;
-  closeThumbModal();
-  openModalReactions(v);
-});
-
-const TAB_IDS  = {};
 configureListView({
   rebuildRatingRankMap: _rebuildRatingRankMap,
   renderEmptyCat: _renderEmptyCat,
@@ -1433,7 +1308,6 @@ function init() {
     localStorage.setItem(LS_HEATMAP_VISIBLE, _reactionsHeatmapVisible ? '1' : '0');
     this.classList.toggle('active', _reactionsHeatmapVisible);
     const heatmapLayer = document.getElementById('reactionsHeatmapLayer');
-    const imgWrap = document.getElementById('reactionsImgWrap');
     if (_reactionsHeatmapVisible) {
       heatmapLayer.style.visibility = 'visible';
       heatmapLayer.style.opacity    = '1';

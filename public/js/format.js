@@ -84,7 +84,7 @@ export function descToHtml(text) {
         const qs = raw.replace(/&amp;/g, '&').split('?')[1] || '';
         const dest = new URLSearchParams(qs).get('q');
         if (dest) { href = dest; display = dest; }
-      } catch (_) {}
+      } catch {}
     }
     return `<a href="${href}" target="_blank" rel="noopener noreferrer">${display}</a>`;
   });

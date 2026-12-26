@@ -6,7 +6,6 @@
 
   // --- 定数 ---
   const DEPTH_STEP      = 1400;
-  const MAX_VIDEOS      = 20;
   const FADE_SMOOTHING  = 0.10;
   const XFADE           = 0.5;
 
@@ -44,8 +43,6 @@
   let _holoOverlay = null;
   let _holoDepth   = 0;
 
-  const LABEL_MODES  = ['follow', 'bottom', 'left-right', 'none'];
-  const LABEL_LABELS = { follow: 'follow', bottom: 'bottom', 'left-right': 'left / right', none: 'none' };
   let _labelMode = 'follow';
   let _flFadeTimer = null;
 

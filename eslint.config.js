@@ -50,4 +50,17 @@ export default [
       'no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },
+  {
+    // <script> で読み込まれ、トップレベル宣言が他ファイルからグローバル参照される
+    files: [
+      'public/js/i18n.js',
+      'public/js/lang.js',
+      'public/js/reactions-utils.js',
+      'public/js/depth-gallery.js',
+    ],
+    languageOptions: { sourceType: 'script' },
+    rules: {
+      'no-unused-vars': ['warn', { vars: 'local', argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+    },
+  },
 ];

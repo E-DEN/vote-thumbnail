@@ -18,7 +18,6 @@ const LS_VOTE_SHOW_TITLE = 'thumb-vote-show-title';
 let _voteShowTitle = localStorage.getItem(LS_VOTE_SHOW_TITLE) === 'true';
 
 // オブジェクトエイリアス（参照が同一なので変更は state に反映される）
-const ratingData = state.ratingData;
 const channels   = state.channels;
 
 // モバイル固有状態
@@ -241,7 +240,7 @@ function _openFolderMenu(item, anchorEl) {
             saveVideosForChannel(key, state.allVideos);
             renderCurrentTab();
           }
-        } catch (_) { /* ignore */ }
+        } catch { /* ignore */ }
         if (cardEl) cardEl.classList.remove('m-ch-refreshing');
       }
       if (folderEl) folderEl.classList.remove('m-ch-refreshing');
@@ -510,7 +509,7 @@ async function _mImportFromShareCode(code) {
           const folder = sidebarOrder.find(i => i.type === 'folder' && i.children?.includes(id));
           if (folder) _list?.querySelector(`.sidebar-folder[data-folder-id="${folder.id}"]`)?.classList.add('m-ch-refreshing');
         });
-        let totalVideos = 0, addedVideos = 0, updatedVideos = 0;
+        let totalVideos = 0;
         for (const id of selectedIds) {
           const card = _list?.querySelector(`.sidebar-channel-item[data-key="${id}"]`);
           if (card) card.classList.add('m-ch-refreshing');
@@ -526,8 +525,6 @@ async function _mImportFromShareCode(code) {
               if (cur) cur.replaceWith(newCard);
             }
             if (d.total != null) totalVideos += d.total;
-            if (d.added != null) addedVideos += d.added;
-            if (d.updated != null) updatedVideos += d.updated;
           } catch { /* ignore */ }
           const fin = _list?.querySelector(`.sidebar-channel-item[data-key="${id}"]`);
           if (fin) fin.classList.remove('m-ch-refreshing');
@@ -786,7 +783,6 @@ function _mUpdateFeedback(cx, cy) {
 
   if (srcIsCard && targetCard) {
     const inChildren    = !!targetCard.closest('.sidebar-folder-children');
-    const srcInChildren = !!_mSrcEl.closest('.sidebar-folder-children');
     const r = targetCard.getBoundingClientRect();
     const relY = (cy - r.top) / r.height;
     // フォルダ内最後チャンネルの下半分 → インジケーターは後続処理で表示
@@ -1013,7 +1009,6 @@ function _mEndDrag(cx, cy) {
     const srcIsCard    = _mSrcEl.classList.contains('sidebar-channel-item');
     if (srcIsCard && targetCard && targetCard !== _mSrcEl) {
       const inChildren    = !!targetCard.closest('.sidebar-folder-children');
-      const srcInChildren = !!_mSrcEl.closest('.sidebar-folder-children');
       const r = targetCard.getBoundingClientRect();
       const relY = (cy - r.top) / r.height;
       if (inChildren) {
@@ -1280,7 +1275,7 @@ function _mEndDrag(cx, cy) {
         }
       }
     };
-    const onCancel = ev => {
+    const onCancel = () => {
       document.body.style.touchAction = '';
       srcEl.style.touchAction = '';
       document.removeEventListener('touchmove',   onMove);
@@ -1534,7 +1529,6 @@ function switchTab(tab) {
 
   // カテゴリサブバーの表示切り替え
   const catBar = document.getElementById('mCatBar');
-  const content = document.getElementById('mContent');
   if (CAT_TABS.has(tab)) {
     catBar.hidden = false;
   } else {
@@ -2142,7 +2136,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // イベントリスナー: チャンネルパネルボタン
   document.getElementById('mChPanelBtn').addEventListener('click', openChannelPanel);
-  document.getElementById('mChOverlay').addEventListener('click', e => { if (_mDragging) return; closeChannelPanel(); });
+  document.getElementById('mChOverlay').addEventListener('click', () => { if (_mDragging) return; closeChannelPanel(); });
 
   // ウェルカム入力フォーム
   document.getElementById('mWelcomeAddSubmitBtn').addEventListener('click', () => {

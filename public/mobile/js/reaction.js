@@ -93,7 +93,6 @@ let _mRsEmittedCount = 0;
 let _mRsMyPinEmitAt  = -1;
 let _mRsMyPinEmitted = false;
 
-const PIN_SNAPS_M = [0, 1, 5, 10, 15, 20, 25, 30];
 // PIN_PALETTES / PIN_DROP_HEIGHT / PIN_DROP_SPEED / PIN_FADE_IN_FRAC は
 // reactions-utils.js でグローバル定義済み
 
@@ -109,11 +108,6 @@ function mRsApplyPalette() {
 // KDE 重み計箁EↁEreactions-utils.js の pinComputeKde に委譲
 function mRsComputeKde(pins) {
   return pinComputeKde(pins);
-}
-
-// グリッドクラスタリング → reactions-utils.js の pinComputeClusters に委譲
-function mRsComputeClusters(pins) {
-  return pinComputeClusters(pins);
 }
 
 // ダミーピン補完 → reactions-utils.js の pinFillDummy に委譲
@@ -945,7 +939,7 @@ export function initReactionUI() {
     });
 
     // イベントリスナー: リアクション画面タップ → 再生トグル またはピン差し
-    document.getElementById('mRsImgWrap').addEventListener('click', e => {
+    document.getElementById('mRsImgWrap').addEventListener('click', () => {
       if (!_mRsCurrentVideoId) return;
       // 再生ON: タップは再生/一時停止トグル（ピン差しより優先）
       if (_mRsTransportVisible) {
