@@ -3324,6 +3324,7 @@ a.rs-video-title:hover { color: var(--accent); }
 .rs-playlist-resize-handle { display: none; }
 .rs-playlist-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 6px 10px;
@@ -4016,9 +4017,8 @@ a.rs-video-title:hover { color: var(--accent); }
 .rs-playlist-search[hidden] { display: none; }
 .title-search-toggle.active { color: var(--accent); }
 .rs-playlist-search {
-  flex-shrink: 0;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
+  flex: 0 0 100%;
+  padding: 2px 0 0;
 }
 .rs-playlist-search .title-search-input {
   width: 100%;
