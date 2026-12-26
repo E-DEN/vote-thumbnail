@@ -64,434 +64,468 @@ async function handleApi(request, env, url, ctx) {
     return json({ error: msg }, status);
   }
 
+  const route = findRoute(method, path);
+  if (!route) return err('Not Found', 404);
+
   try {
-    // --- POST /api/channels ---
-    if (method === 'POST' && path === '/channels') {
-      const body = await request.json().catch(() => null);
-
-      // channel ID から channel を登録する場合
-      // HTML スクレイピングは Cloudflare から弾かれるため RSS で title を取得し直接保存する。
-      // ハンドル・アイコンは fetchChannelDetails (API キーあり時) がバックグラウンドで補完する。
-      if (body?.channelId && !body?.handle) {
-        const channelId = String(body.channelId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24);
-        if (!channelId.startsWith('UC')) return err('channel ID が不正です');
-
-        // DB に既存チャンネルがあれば即返し
-        const existingById = await env.DB.prepare(
-          'SELECT channel_id, handle, title, icon_url FROM channels WHERE channel_id = ? AND inactive = 0'
-        ).bind(channelId).first();
-        if (existingById) return json({ ok: true, channel: existingById, cached: true });
-
-        // RSS から title を取得
-        const rssRes = await fetch(
-          `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`,
-          { headers: { 'User-Agent': 'Mozilla/5.0' } }
-        );
-        if (!rssRes.ok) return err('チャンネルが見つかりません', 404);
-        const rssXml = await rssRes.text();
-        const rssTitleMatch = rssXml.match(/<title>([^<]+)<\/title>/);
-        const title = rssTitleMatch ? rssTitleMatch[1].trim() : channelId;
-
-        // channels に保存（handle は後で fetchChannelDetails が補完）
-        await env.DB.prepare(
-          `INSERT INTO channels (channel_id, handle, title, icon_url, last_accessed)
-           VALUES (?, ?, ?, '', datetime('now'))
-           ON CONFLICT(channel_id) DO UPDATE SET title=excluded.title, last_accessed=datetime('now')`
-        ).bind(channelId, channelId, title).run();
-
-        // RSS から最新動画を即時保存
-        await initChannelVideos(channelId, effectiveEnv);
-        // ハンドル・アイコンをバックグラウンドで取得
-        ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(() => {}));
-
-        const channel = { channel_id: channelId, handle: channelId, title, icon_url: '' };
-        return json({ ok: true, channel });
-      }
-
-      // 動画 URL から channel を解決する場合
-      if (body?.videoId && !body?.handle) {
-        const videoId = String(body.videoId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 11);
-        if (videoId.length !== 11) return err('video ID が不正です');
-        // oEmbed API でチャンネル handle を取得（HTML スクレイピングより安定）
-        const oEmbedUrl = `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`;
-        const vRes = await fetch(oEmbedUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-        if (!vRes.ok) return err('動画が見つかりません', 404);
-        const oEmbed = await vRes.json();
-        const authorUrl = oEmbed?.author_url ?? '';
-        const handleMatch = authorUrl.match(/\/@(.+)$/);
-        if (!handleMatch) return err('チャンネル情報の取得に失敗しました', 502);
-        body.handle = '@' + handleMatch[1];
-      }
-
-      const handle = body?.handle?.trim();
-      if (!handle) return err('handle は必須です');
-
-      // @handle を正規化: デコード済み Unicode 文字列として保持
-      let channelId = null;
-      const rawName = handle.startsWith('@') ? handle.slice(1) : handle;
-      let decodedName;
-      try { decodedName = decodeURIComponent(rawName); } catch { decodedName = rawName; }
-      const channelHandle = '@' + decodedName;
-      // フェッチ用: 非ASCII は再エンコード
-      const fetchPath = '@' + encodeURIComponent(decodedName);
-
-      // DB に既存チャンネルがあれば即返し
-      const existing = await env.DB.prepare(
-        'SELECT channel_id, handle, title, icon_url FROM channels WHERE handle = ? AND inactive = 0'
-      ).bind(channelHandle).first();
-      if (existing) return json({ ok: true, channel: existing, cached: true });
-
-      // youtube.com/@handle をフェッチしてチャンネルIDを取得
-      const pageRes = await fetch(`https://www.youtube.com/${fetchPath}`, {
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-      });
-      if (!pageRes.ok) return err('チャンネルが見つかりません', 404);
-      const html = await pageRes.text();
-
-      // channel_id を HTML から抽出
-      // canonical URL が最も確実 (例: <link rel="canonical" href="https://www.youtube.com/channel/UCxxxx"/>)
-      const canonicalMatch = html.match(/rel="canonical"\s+href="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/);
-      const externalIdMatch = html.match(/"externalId":"(UC[\w-]{22})"/);
-      const cidMatch = canonicalMatch || externalIdMatch;
-      if (!cidMatch) return err('チャンネルIDの取得に失敗しました', 502);
-      channelId = cidMatch[1];
-
-      // タイトル・アイコンを抽出
-      const titleMatch = html.match(/<title>([^<]+)<\/title>/);
-      const iconMatch  = html.match(/"avatar":\{"thumbnails":\[\{"url":"([^"]+)"/);
-      const title   = titleMatch ? titleMatch[1].replace(' - YouTube', '').trim() : channelHandle;
-      const iconUrl = iconMatch  ? iconMatch[1] : '';
-
-      // channels に保存（last_checked は NULL のまま。RSS 成功時に fetchAndSaveRss が更新する）
-      await env.DB.prepare(
-        `INSERT INTO channels (channel_id, handle, title, icon_url, last_accessed)
-         VALUES (?, ?, ?, ?, datetime('now'))
-         ON CONFLICT(channel_id) DO UPDATE SET handle=excluded.handle, title=excluded.title, icon_url=excluded.icon_url, last_accessed=datetime('now')`
-      ).bind(channelId, channelHandle, title, iconUrl).run();
-
-      // RSS から最新15件を即時取得 → カテゴリ判定・視聴回数取得も同期実行
-      const newVideoIds = await initChannelVideos(channelId, effectiveEnv);
-      // banner_url をバックグラウンドで取得
-      ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(() => {}));
-
-      const channel = { channel_id: channelId, handle: channelHandle, title, icon_url: iconUrl };
-      return json({ ok: true, channel, cached: false, videoCount: newVideoIds.length });
-    }
-
-    // --- GET /api/channels ---
-    if (method === 'GET' && path === '/channels') {
-      const rows = await env.DB.prepare(
-        'SELECT channel_id, handle, title, icon_url FROM channels WHERE inactive = 0 ORDER BY title'
-      ).all();
-      return json(rows.results);
-    }
-
-    // --- DELETE /api/channels/:channelId --- (disabled: channel deletion is client-side only)
-    const mDelete = path.match(/^\/channels\/(UC[\w-]{22})$/);
-    if (method === 'DELETE' && mDelete) {
-      return new Response(null, { status: 404 });
-    }
-
-    // --- POST /api/channels/:channelId/refresh ---
-    const mRefresh = path.match(/^\/channels\/(UC[\w-]{22})\/refresh$/);
-    if (method === 'POST' && mRefresh) {
-      const channelId = mRefresh[1];
-      let exists = await env.DB.prepare(
-        'SELECT channel_id FROM channels WHERE channel_id = ? AND inactive = 0'
-      ).bind(channelId).first();
-      if (!exists) {
-        // チャンネルがDBにない場合、YouTubeページから情報を取得して自動登録する
-        const pageRes = await fetch(`https://www.youtube.com/channel/${channelId}`, {
-          headers: { 'User-Agent': 'Mozilla/5.0' },
-        });
-        if (!pageRes.ok) return err('チャンネルが見つかりません', 404);
-        const html = await pageRes.text();
-        const titleMatch  = html.match(/<title>([^<]+)<\/title>/);
-        const iconMatch   = html.match(/"avatar":\{"thumbnails":\[\{"url":"([^"]+)"/);
-        const handleMatch = html.match(/"canonicalBaseUrl":"(\/@[^"]+)"/);
-        const title  = titleMatch  ? titleMatch[1].replace(' - YouTube', '').trim() : '';
-        const iconUrl = iconMatch  ? iconMatch[1] : '';
-        const handle  = handleMatch ? handleMatch[1].replace(/^\//, '') : '';
-        await env.DB.prepare(
-          `INSERT INTO channels (channel_id, handle, title, icon_url, last_checked, last_accessed)
-           VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
-           ON CONFLICT(channel_id) DO UPDATE SET last_accessed=datetime('now')`
-        ).bind(channelId, handle, title, iconUrl).run();
-        exists = { channel_id: channelId };
-      }
-      const { added, updated: rssUpdated, rssStatus, newVideoIds, allVideoIds } = await fetchAndSaveRss(channelId, effectiveEnv);
-      // APIキーがあれば全動画をPlaylist APIで取得・補完する (RSSは最新15件のみ)
-      let apiAllVideoIds = allVideoIds;
-      if (effectiveEnv.YOUTUBE_API_KEY) {
-        const apiResult = await fetchAllVideosViaApi(channelId, effectiveEnv);
-        if (apiResult?.apiKeyError) return json({ ok: true, added, rssStatus, apiKeyError: true });
-        if (apiResult.videoIds.length > 0) apiAllVideoIds = apiResult.videoIds;
-      }
-      // 新規動画 + 既存の未判定動画 (duration=0 または description 未取得) をまとめてカテゴリ判定
-      const undetected = await env.DB.prepare(
-        "SELECT video_id FROM videos WHERE channel_id = ? AND (duration = 0 OR description IS NULL) LIMIT 50"
-      ).bind(channelId).all();
-      const toDetect = [...new Set([...newVideoIds, ...undetected.results.map(r => r.video_id)])];
-      // 新規・未判定動画の詳細取得 (少数のためレスポンス前に実行)
-      // APIキーあり時は fetchAllVideosViaApi でプレイリスト判定済みのため detectShortsCategories は不要
-      // APIキーなし時のみ URL リダイレクト判定を使う
-      if (toDetect.length > 0) {
-        if (!effectiveEnv.YOUTUBE_API_KEY) await detectShortsCategories(toDetect, effectiveEnv);
-        const detailResult = await fetchVideoDetails(toDetect, effectiveEnv, {
-          updateCategory: !effectiveEnv.YOUTUBE_API_KEY,
-        });
-        if (detailResult?.apiKeyError) return json({ ok: true, added, rssStatus, apiKeyError: true });
-      } else if (clientApiKey) {
-        const validResult = await validateApiKey(effectiveEnv);
-        if (validResult?.apiKeyError) return json({ ok: true, added, rssStatus, apiKeyError: true });
-      }
-      // banner_url をバックグラウンドで取得
-      ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(() => {}));
-      // 全動画の view_count/duration 更新 + shortCandidates 再判定はバックグラウンドで実行
-      // (大量 subrequest が必要なためレスポンスをブロックしない)
-      ctx.waitUntil((async () => {
-        if (apiAllVideoIds.length > 0) {
-          await fetchVideoDetails(apiAllVideoIds, effectiveEnv, {
-            hideMissing: true,
-            updateCategory: false,
-          }).catch(e => console.error('[bg fetchVideoDetails]', e));
-        }
-        // APIキーなし時のみ duration<=180 の動画を URL 判定で再確認
-        // (APIキーあり時は fetchAllVideosViaApi のプレイリスト判定が正となるため不要)
-        if (!effectiveEnv.YOUTUBE_API_KEY) {
-          const shortCandidates = await env.DB.prepare(
-            "SELECT video_id FROM videos WHERE channel_id = ? AND category = 'videos' AND duration > 0 AND duration <= 180 LIMIT 40"
-          ).bind(channelId).all();
-          if (shortCandidates.results.length > 0) {
-            await detectShortsCategories(
-              shortCandidates.results.map(r => r.video_id),
-              effectiveEnv,
-              { updateDuration: false }
-            ).catch(() => {});
-          }
-        }
-      })());
-      // DB上の総動画数・チャンネル情報を返す
-      const countRow = await env.DB.prepare(
-        'SELECT COUNT(*) AS cnt FROM videos WHERE channel_id = ?'
-      ).bind(channelId).first();
-      const channelRow = await env.DB.prepare(
-        'SELECT channel_id, handle, title, icon_url FROM channels WHERE channel_id = ?'
-      ).bind(channelId).first();
-      return json({ ok: true, added, updated: rssOnly ? rssUpdated : 0, rssStatus, total: countRow?.cnt ?? 0, channel: channelRow });
-    }
-
-    // --- POST /api/channels/:channelId/videos/batch ---
-    // クライアントが YouTube API で取得した全動画データを一括保存する
-    const mBatch = path.match(/^\/channels\/(UC[\w-]{22})\/videos\/batch$/);
-    if (method === 'POST' && mBatch) {
-      const channelId = mBatch[1];
-      const body = await request.json().catch(() => null);
-      const videos = Array.isArray(body?.videos) ? body.videos : [];
-      const hiddenVideoIds = Array.isArray(body?.hiddenVideoIds) ? body.hiddenVideoIds : [];
-      if (videos.length === 0 && hiddenVideoIds.length === 0) return json({ ok: true, upserted: 0 });
-
-      const CHUNK = 50;
-      let upserted = 0;
-      for (let i = 0; i < videos.length; i += CHUNK) {
-        const chunk = videos.slice(i, i + CHUNK);
-        const stmts = chunk.map(v => {
-          const videoId   = String(v.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 11);
-          if (videoId.length !== 11) return null;
-          const title      = String(v.title      || '').slice(0, 500);
-          const thumb      = String(v.thumb      || '').slice(0, 1000);
-          const category   = ['videos', 'shorts', 'live'].includes(v.category) ? v.category : 'videos';
-          const duration   = parseInt(v.duration)   || 0;
-          const viewCount  = parseInt(v.viewCount)  || 0;
-          const published  = String(v.publishedAt  || '').slice(0, 30);
-          return env.DB.prepare(
-            `INSERT INTO videos (video_id, channel_id, title, thumbnail_url, category, duration, view_count, published_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(video_id) DO UPDATE SET
-               title          = excluded.title,
-               thumbnail_url  = excluded.thumbnail_url,
-               category       = excluded.category,
-               is_hidden      = 0,
-               duration       = excluded.duration,
-               view_count     = excluded.view_count,
-               published_at   = excluded.published_at`
-          ).bind(videoId, channelId, title, thumb, category, duration, viewCount, published);
-        }).filter(Boolean);
-        if (stmts.length > 0) {
-          await env.DB.batch(stmts);
-          upserted += stmts.length;
-        }
-      }
-      for (let i = 0; i < hiddenVideoIds.length; i += CHUNK) {
-        const chunk = hiddenVideoIds.slice(i, i + CHUNK)
-          .map(id => String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 11))
-          .filter(id => id.length === 11);
-        if (chunk.length === 0) continue;
-        const placeholders = chunk.map(() => '?').join(',');
-        const result = await env.DB.prepare(
-          `UPDATE videos SET is_hidden = 1 WHERE channel_id = ? AND video_id IN (${placeholders})`
-        ).bind(channelId, ...chunk).run();
-        upserted += result.meta?.changes ?? 0;
-      }
-      return json({ ok: true, upserted });
-    }
-
-    // --- GET /api/channels/:channelId/videos ---
-    // category パラメータ省略時は全カテゴリを返す
-    const mVideos = path.match(/^\/channels\/([\w.-]+)\/videos$/);
-    if (method === 'GET' && mVideos) {
-      const channelId = mVideos[1];
-      const category  = url.searchParams.get('category');
-      const videosSql = category
-        ? 'SELECT video_id, title, thumbnail_url, category, duration, view_count, published_at, scheduled_at, description, rating, rd, volatility, wins, battles FROM videos WHERE channel_id = ? AND category = ? AND is_hidden = 0 ORDER BY rating DESC, view_count DESC, published_at DESC'
-        : 'SELECT video_id, title, thumbnail_url, category, duration, view_count, published_at, scheduled_at, description, rating, rd, volatility, wins, battles FROM videos WHERE channel_id = ? AND is_hidden = 0 ORDER BY rating DESC, view_count DESC, published_at DESC';
-      const videosStmt = category
-        ? env.DB.prepare(videosSql).bind(channelId, category)
-        : env.DB.prepare(videosSql).bind(channelId);
-      const [rows] = await Promise.all([
-        videosStmt.all(),
-        env.DB.prepare(
-          "UPDATE channels SET last_accessed = datetime('now') WHERE channel_id = ?"
-        ).bind(channelId).run(),
-      ]);
-      // duration=0 の動画 (RSS経由・未判定) をバックグラウンドで詳細取得
-      // detectShortsCategories は Cloudflare からのリダイレクト判定が不安定なため使わない
-      // カテゴリ修正は /refresh (fetchAllVideosViaApi) に委ねる
-      const unchecked = rows.results.filter(v => v.duration === 0);
-      if (unchecked.length > 0) {
-        ctx.waitUntil(fetchVideoDetails(unchecked.map(v => v.video_id), env));
-      }
-      return json(rows.results);
-    }
-
-    // --- POST /api/vote ---
-    if (method === 'POST' && path === '/vote') {
-      const body = await request.json().catch(() => null);
-      if (!body?.winner_id || !body?.loser_id || !body?.channel_id) {
-        return err('winner_id, loser_id, channel_id は必須です');
-      }
-
-      // レート制限チェック (KV)
-      const ip       = request.headers.get('CF-Connecting-IP') ?? 'unknown';
-      const today    = new Date().toISOString().slice(0, 10);
-      const kvKey    = `vote:${ip}:${today}`;  // チャンネルをまたいでサイト全体で集計
-      const countStr = await env.RATE_LIMIT_KV.get(kvKey);
-      const count    = parseInt(countStr ?? '0');
-      const DAILY_LIMIT = 200;
-      if (count >= DAILY_LIMIT) {
-        return json({ ok: false, limited: true });
-      }
-
-      // 動画レーティング取得
-      const [w, l] = await Promise.all([
-        env.DB.prepare('SELECT rating, rd, volatility FROM videos WHERE video_id = ?').bind(body.winner_id).first(),
-        env.DB.prepare('SELECT rating, rd, volatility FROM videos WHERE video_id = ?').bind(body.loser_id).first(),
-      ]);
-      if (!w || !l) return err('動画が見つかりません', 404);
-
-      // Glicko-2 更新
-      const G2_TAU   = 0.5;
-      const G2_SCALE = 173.7178;
-      const newW = g2Update(w, l, 1, G2_TAU, G2_SCALE);
-      const newL = g2Update(l, w, 0, G2_TAU, G2_SCALE);
-
-      const now = new Date().toISOString();
-      await env.DB.batch([
-        env.DB.prepare(
-          'UPDATE videos SET rating=?, rd=?, volatility=?, wins=wins+1, battles=battles+1, rating_updated_at=? WHERE video_id=?'
-        ).bind(newW.rating, newW.rd, newW.volatility, now, body.winner_id),
-        env.DB.prepare(
-          'UPDATE videos SET rating=?, rd=?, volatility=?, battles=battles+1, rating_updated_at=? WHERE video_id=?'
-        ).bind(newL.rating, newL.rd, newL.volatility, now, body.loser_id),
-      ]);
-
-      // KV カウントアップ (TTL: 翌日0時まで)
-      const secondsToMidnight = 86400 - (Math.floor(Date.now() / 1000) % 86400);
-      await env.RATE_LIMIT_KV.put(kvKey, String(count + 1), { expirationTtl: secondsToMidnight + 3600 });
-
-      return json({ ok: true, winner: newW, loser: newL });
-    }
-
-    // --- GET /api/pins/my ---
-    if (method === 'GET' && path === '/pins/my') {
-      const sessionId = url.searchParams.get('session') || '';
-      if (!sessionId) return json({ pins: [] });
-      const rows = await env.DB.prepare(
-        'SELECT video_id, x, y FROM reactions WHERE session_id = ?'
-      ).bind(sessionId).all();
-      return json({ pins: rows.results.map(function(r) { return { video_id: r.video_id, x: r.x, y: r.y }; }) });
-    }
-
-    // --- GET /api/pins/:videoId/seeds ---
-    const mPinSeeds = path.match(/^\/pins\/([\w-]{11})\/seeds$/);
-    if (method === 'GET' && mPinSeeds) {
-      const videoId = mPinSeeds[1];
-      const sessionId = url.searchParams.get('session') || '';
-      const rows = await env.DB.prepare(
-        'SELECT x, y, session_id FROM reactions WHERE video_id = ? ORDER BY updated_at DESC LIMIT 1000'
-      ).bind(videoId).all();
-      const allPins = rows.results;
-      // 自分のピンを別途返却し、pins からは除外（startReactionsLoop で重複表示しないため）
-      const myRow = sessionId ? allPins.find(function(r) { return r.session_id === sessionId; }) : null;
-      const my_pin = myRow ? { x: myRow.x, y: myRow.y } : null;
-      const pins = allPins
-        .filter(function(r) { return !sessionId || r.session_id !== sessionId; })
-        .map(function(r) { return { x: r.x, y: r.y }; });
-      // seeds はヒートマップ用に全ピン（自分含む）から計算
-      const allCoords = allPins.map(function(r) { return { x: r.x, y: r.y }; });
-      return json({ pins, seeds: aggregateToSeeds(allCoords), my_pin, demo_fill: env.DEMO_FILL === '1' });
-    }
-
-    // --- POST /api/pins ---
-    if (method === 'POST' && path === '/pins') {
-      const body = await request.json().catch(() => null);
-      if (!body?.video_id || !body?.session_id || body.x == null || body.y == null) {
-        return err('video_id, session_id, x, y は必須です');
-      }
-      const x = parseFloat(body.x);
-      const y = parseFloat(body.y);
-      if (x < 0 || x > 1 || y < 0 || y > 1) return err('x, y は 0.0–1.0 の範囲です');
-      // session_id は最大64文字に制限
-      const sessionId = String(body.session_id).slice(0, 64);
-      const videoId   = String(body.video_id).slice(0, 20);
-      await env.DB.prepare(
-        `INSERT INTO reactions (video_id, session_id, x, y, updated_at)
-         VALUES (?, ?, ?, ?, datetime('now'))
-         ON CONFLICT(video_id, session_id) DO UPDATE SET x = excluded.x, y = excluded.y, updated_at = excluded.updated_at`
-      ).bind(videoId, sessionId, x, y).run();
-      return json({ ok: true });
-    }
-
-    // --- POST /api/share ---
-    if (method === 'POST' && path === '/share') {
-      const body = await request.json().catch(() => null);
-      if (!body?.channels || typeof body.channels !== 'object') return err('channels は必須です');
-      const payload = JSON.stringify({ channels: body.channels, sidebarOrder: body.sidebarOrder ?? [] });
-      if (payload.length > 65536) return err('データが大きすぎます');
-      // 紛らわしい文字（0/O, 1/l/I）を除いた 8 文字コードを生成
-      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-      let code = '';
-      const rand = new Uint8Array(16);
-      crypto.getRandomValues(rand);
-      for (let i = 0; code.length < 8; i++) code += chars[rand[i] % chars.length];
-      await env.RATE_LIMIT_KV.put('share:' + code, payload, { expirationTtl: 365 * 24 * 60 * 60 }); // 1年後に自動削除
-      return json({ ok: true, code });
-    }
-
-    // --- GET /api/share/:code ---
-    const mShare = path.match(/^\/share\/([A-Za-z0-9]{8})$/);
-    if (method === 'GET' && mShare) {
-      const raw = await env.RATE_LIMIT_KV.get('share:' + mShare[1]);
-      if (!raw) return err('共有リンクが見つかりません', 404);
-      const data = JSON.parse(raw);
-      return json({ ok: true, ...data });
-    }
-
-    return err('Not Found', 404);
+    return await route.handler({
+      request, env, effectiveEnv, url, ctx, clientApiKey, rssOnly, json, err, match: route.match,
+    });
   } catch (e) {
     console.error(e);
     return err('Internal Server Error', 500);
   }
+}
+
+// ---------------------------------------------------------------------------
+// ルート定義 (上から順に評価される)
+// ---------------------------------------------------------------------------
+const ROUTES = [
+  { method: 'POST', path: '/channels', handler: addChannel },
+  { method: 'GET', path: '/channels', handler: listChannels },
+  { method: 'DELETE', pattern: /^\/channels\/(UC[\w-]{22})$/, handler: deleteChannel },
+  { method: 'POST', pattern: /^\/channels\/(UC[\w-]{22})\/refresh$/, handler: refreshChannel },
+  { method: 'POST', pattern: /^\/channels\/(UC[\w-]{22})\/videos\/batch$/, handler: saveVideosBatch },
+  { method: 'GET', pattern: /^\/channels\/([\w.-]+)\/videos$/, handler: listChannelVideos },
+  { method: 'POST', path: '/vote', handler: postVote },
+  { method: 'GET', path: '/pins/my', handler: getMyPins },
+  { method: 'GET', pattern: /^\/pins\/([\w-]{11})\/seeds$/, handler: getPinSeeds },
+  { method: 'POST', path: '/pins', handler: postPin },
+  { method: 'POST', path: '/share', handler: createShare },
+  { method: 'GET', pattern: /^\/share\/([A-Za-z0-9]{8})$/, handler: getShare },
+];
+
+function findRoute(method, path) {
+  for (const r of ROUTES) {
+    if (r.method !== method) continue;
+    if (r.path !== undefined) {
+      if (r.path === path) return { ...r, match: null };
+    } else {
+      const match = path.match(r.pattern);
+      if (match) return { ...r, match };
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// API ハンドラ
+// ---------------------------------------------------------------------------
+
+// --- POST /api/channels ---
+async function addChannel({ request, env, effectiveEnv, ctx, json, err }) {
+  const body = await request.json().catch(() => null);
+
+  // channel ID から channel を登録する場合
+  // HTML スクレイピングは Cloudflare から弾かれるため RSS で title を取得し直接保存する。
+  // ハンドル・アイコンは fetchChannelDetails (API キーあり時) がバックグラウンドで補完する。
+  if (body?.channelId && !body?.handle) {
+    const channelId = String(body.channelId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24);
+    if (!channelId.startsWith('UC')) return err('channel ID が不正です');
+
+    // DB に既存チャンネルがあれば即返し
+    const existingById = await env.DB.prepare(
+      'SELECT channel_id, handle, title, icon_url FROM channels WHERE channel_id = ? AND inactive = 0'
+    ).bind(channelId).first();
+    if (existingById) return json({ ok: true, channel: existingById, cached: true });
+
+    // RSS から title を取得
+    const rssRes = await fetch(
+      `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`,
+      { headers: { 'User-Agent': 'Mozilla/5.0' } }
+    );
+    if (!rssRes.ok) return err('チャンネルが見つかりません', 404);
+    const rssXml = await rssRes.text();
+    const rssTitleMatch = rssXml.match(/<title>([^<]+)<\/title>/);
+    const title = rssTitleMatch ? rssTitleMatch[1].trim() : channelId;
+
+    // channels に保存（handle は後で fetchChannelDetails が補完）
+    await env.DB.prepare(
+      `INSERT INTO channels (channel_id, handle, title, icon_url, last_accessed)
+       VALUES (?, ?, ?, '', datetime('now'))
+       ON CONFLICT(channel_id) DO UPDATE SET title=excluded.title, last_accessed=datetime('now')`
+    ).bind(channelId, channelId, title).run();
+
+    // RSS から最新動画を即時保存
+    await initChannelVideos(channelId, effectiveEnv);
+    // ハンドル・アイコンをバックグラウンドで取得
+    ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(() => {}));
+
+    const channel = { channel_id: channelId, handle: channelId, title, icon_url: '' };
+    return json({ ok: true, channel });
+  }
+
+  // 動画 URL から channel を解決する場合
+  if (body?.videoId && !body?.handle) {
+    const videoId = String(body.videoId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 11);
+    if (videoId.length !== 11) return err('video ID が不正です');
+    // oEmbed API でチャンネル handle を取得（HTML スクレイピングより安定）
+    const oEmbedUrl = `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`;
+    const vRes = await fetch(oEmbedUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!vRes.ok) return err('動画が見つかりません', 404);
+    const oEmbed = await vRes.json();
+    const authorUrl = oEmbed?.author_url ?? '';
+    const handleMatch = authorUrl.match(/\/@(.+)$/);
+    if (!handleMatch) return err('チャンネル情報の取得に失敗しました', 502);
+    body.handle = '@' + handleMatch[1];
+  }
+
+  const handle = body?.handle?.trim();
+  if (!handle) return err('handle は必須です');
+
+  // @handle を正規化: デコード済み Unicode 文字列として保持
+  let channelId = null;
+  const rawName = handle.startsWith('@') ? handle.slice(1) : handle;
+  let decodedName;
+  try { decodedName = decodeURIComponent(rawName); } catch { decodedName = rawName; }
+  const channelHandle = '@' + decodedName;
+  // フェッチ用: 非ASCII は再エンコード
+  const fetchPath = '@' + encodeURIComponent(decodedName);
+
+  // DB に既存チャンネルがあれば即返し
+  const existing = await env.DB.prepare(
+    'SELECT channel_id, handle, title, icon_url FROM channels WHERE handle = ? AND inactive = 0'
+  ).bind(channelHandle).first();
+  if (existing) return json({ ok: true, channel: existing, cached: true });
+
+  // youtube.com/@handle をフェッチしてチャンネルIDを取得
+  const pageRes = await fetch(`https://www.youtube.com/${fetchPath}`, {
+    headers: { 'User-Agent': 'Mozilla/5.0' },
+  });
+  if (!pageRes.ok) return err('チャンネルが見つかりません', 404);
+  const html = await pageRes.text();
+
+  // channel_id を HTML から抽出
+  // canonical URL が最も確実 (例: <link rel="canonical" href="https://www.youtube.com/channel/UCxxxx"/>)
+  const canonicalMatch = html.match(/rel="canonical"\s+href="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/);
+  const externalIdMatch = html.match(/"externalId":"(UC[\w-]{22})"/);
+  const cidMatch = canonicalMatch || externalIdMatch;
+  if (!cidMatch) return err('チャンネルIDの取得に失敗しました', 502);
+  channelId = cidMatch[1];
+
+  // タイトル・アイコンを抽出
+  const titleMatch = html.match(/<title>([^<]+)<\/title>/);
+  const iconMatch  = html.match(/"avatar":\{"thumbnails":\[\{"url":"([^"]+)"/);
+  const title   = titleMatch ? titleMatch[1].replace(' - YouTube', '').trim() : channelHandle;
+  const iconUrl = iconMatch  ? iconMatch[1] : '';
+
+  // channels に保存（last_checked は NULL のまま。RSS 成功時に fetchAndSaveRss が更新する）
+  await env.DB.prepare(
+    `INSERT INTO channels (channel_id, handle, title, icon_url, last_accessed)
+     VALUES (?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(channel_id) DO UPDATE SET handle=excluded.handle, title=excluded.title, icon_url=excluded.icon_url, last_accessed=datetime('now')`
+  ).bind(channelId, channelHandle, title, iconUrl).run();
+
+  // RSS から最新15件を即時取得 → カテゴリ判定・視聴回数取得も同期実行
+  const newVideoIds = await initChannelVideos(channelId, effectiveEnv);
+  // banner_url をバックグラウンドで取得
+  ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(() => {}));
+
+  const channel = { channel_id: channelId, handle: channelHandle, title, icon_url: iconUrl };
+  return json({ ok: true, channel, cached: false, videoCount: newVideoIds.length });
+}
+
+// --- GET /api/channels ---
+async function listChannels({ env, json }) {
+  const rows = await env.DB.prepare(
+    'SELECT channel_id, handle, title, icon_url FROM channels WHERE inactive = 0 ORDER BY title'
+  ).all();
+  return json(rows.results);
+}
+
+// --- DELETE /api/channels/:channelId --- (disabled: channel deletion is client-side only)
+async function deleteChannel() {
+  return new Response(null, { status: 404 });
+}
+
+// --- POST /api/channels/:channelId/refresh ---
+async function refreshChannel({ env, effectiveEnv, ctx, clientApiKey, rssOnly, json, err, match }) {
+  const channelId = match[1];
+  let exists = await env.DB.prepare(
+    'SELECT channel_id FROM channels WHERE channel_id = ? AND inactive = 0'
+  ).bind(channelId).first();
+  if (!exists) {
+    // チャンネルがDBにない場合、YouTubeページから情報を取得して自動登録する
+    const pageRes = await fetch(`https://www.youtube.com/channel/${channelId}`, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+    });
+    if (!pageRes.ok) return err('チャンネルが見つかりません', 404);
+    const html = await pageRes.text();
+    const titleMatch  = html.match(/<title>([^<]+)<\/title>/);
+    const iconMatch   = html.match(/"avatar":\{"thumbnails":\[\{"url":"([^"]+)"/);
+    const handleMatch = html.match(/"canonicalBaseUrl":"(\/@[^"]+)"/);
+    const title  = titleMatch  ? titleMatch[1].replace(' - YouTube', '').trim() : '';
+    const iconUrl = iconMatch  ? iconMatch[1] : '';
+    const handle  = handleMatch ? handleMatch[1].replace(/^\//, '') : '';
+    await env.DB.prepare(
+      `INSERT INTO channels (channel_id, handle, title, icon_url, last_checked, last_accessed)
+       VALUES (?, ?, ?, ?, datetime('now'), datetime('now'))
+       ON CONFLICT(channel_id) DO UPDATE SET last_accessed=datetime('now')`
+    ).bind(channelId, handle, title, iconUrl).run();
+    exists = { channel_id: channelId };
+  }
+  const { added, updated: rssUpdated, rssStatus, newVideoIds, allVideoIds } = await fetchAndSaveRss(channelId, effectiveEnv);
+  // APIキーがあれば全動画をPlaylist APIで取得・補完する (RSSは最新15件のみ)
+  let apiAllVideoIds = allVideoIds;
+  if (effectiveEnv.YOUTUBE_API_KEY) {
+    const apiResult = await fetchAllVideosViaApi(channelId, effectiveEnv);
+    if (apiResult?.apiKeyError) return json({ ok: true, added, rssStatus, apiKeyError: true });
+    if (apiResult.videoIds.length > 0) apiAllVideoIds = apiResult.videoIds;
+  }
+  // 新規動画 + 既存の未判定動画 (duration=0 または description 未取得) をまとめてカテゴリ判定
+  const undetected = await env.DB.prepare(
+    "SELECT video_id FROM videos WHERE channel_id = ? AND (duration = 0 OR description IS NULL) LIMIT 50"
+  ).bind(channelId).all();
+  const toDetect = [...new Set([...newVideoIds, ...undetected.results.map(r => r.video_id)])];
+  // 新規・未判定動画の詳細取得 (少数のためレスポンス前に実行)
+  // APIキーあり時は fetchAllVideosViaApi でプレイリスト判定済みのため detectShortsCategories は不要
+  // APIキーなし時のみ URL リダイレクト判定を使う
+  if (toDetect.length > 0) {
+    if (!effectiveEnv.YOUTUBE_API_KEY) await detectShortsCategories(toDetect, effectiveEnv);
+    const detailResult = await fetchVideoDetails(toDetect, effectiveEnv, {
+      updateCategory: !effectiveEnv.YOUTUBE_API_KEY,
+    });
+    if (detailResult?.apiKeyError) return json({ ok: true, added, rssStatus, apiKeyError: true });
+  } else if (clientApiKey) {
+    const validResult = await validateApiKey(effectiveEnv);
+    if (validResult?.apiKeyError) return json({ ok: true, added, rssStatus, apiKeyError: true });
+  }
+  // banner_url をバックグラウンドで取得
+  ctx.waitUntil(fetchChannelDetails(channelId, effectiveEnv).catch(() => {}));
+  // 全動画の view_count/duration 更新 + shortCandidates 再判定はバックグラウンドで実行
+  // (大量 subrequest が必要なためレスポンスをブロックしない)
+  ctx.waitUntil((async () => {
+    if (apiAllVideoIds.length > 0) {
+      await fetchVideoDetails(apiAllVideoIds, effectiveEnv, {
+        hideMissing: true,
+        updateCategory: false,
+      }).catch(e => console.error('[bg fetchVideoDetails]', e));
+    }
+    // APIキーなし時のみ duration<=180 の動画を URL 判定で再確認
+    // (APIキーあり時は fetchAllVideosViaApi のプレイリスト判定が正となるため不要)
+    if (!effectiveEnv.YOUTUBE_API_KEY) {
+      const shortCandidates = await env.DB.prepare(
+        "SELECT video_id FROM videos WHERE channel_id = ? AND category = 'videos' AND duration > 0 AND duration <= 180 LIMIT 40"
+      ).bind(channelId).all();
+      if (shortCandidates.results.length > 0) {
+        await detectShortsCategories(
+          shortCandidates.results.map(r => r.video_id),
+          effectiveEnv,
+          { updateDuration: false }
+        ).catch(() => {});
+      }
+    }
+  })());
+  // DB上の総動画数・チャンネル情報を返す
+  const countRow = await env.DB.prepare(
+    'SELECT COUNT(*) AS cnt FROM videos WHERE channel_id = ?'
+  ).bind(channelId).first();
+  const channelRow = await env.DB.prepare(
+    'SELECT channel_id, handle, title, icon_url FROM channels WHERE channel_id = ?'
+  ).bind(channelId).first();
+  return json({ ok: true, added, updated: rssOnly ? rssUpdated : 0, rssStatus, total: countRow?.cnt ?? 0, channel: channelRow });
+}
+
+// --- POST /api/channels/:channelId/videos/batch ---
+// クライアントが YouTube API で取得した全動画データを一括保存する
+async function saveVideosBatch({ request, env, json, match }) {
+  const channelId = match[1];
+  const body = await request.json().catch(() => null);
+  const videos = Array.isArray(body?.videos) ? body.videos : [];
+  const hiddenVideoIds = Array.isArray(body?.hiddenVideoIds) ? body.hiddenVideoIds : [];
+  if (videos.length === 0 && hiddenVideoIds.length === 0) return json({ ok: true, upserted: 0 });
+
+  const CHUNK = 50;
+  let upserted = 0;
+  for (let i = 0; i < videos.length; i += CHUNK) {
+    const chunk = videos.slice(i, i + CHUNK);
+    const stmts = chunk.map(v => {
+      const videoId   = String(v.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 11);
+      if (videoId.length !== 11) return null;
+      const title      = String(v.title      || '').slice(0, 500);
+      const thumb      = String(v.thumb      || '').slice(0, 1000);
+      const category   = ['videos', 'shorts', 'live'].includes(v.category) ? v.category : 'videos';
+      const duration   = parseInt(v.duration)   || 0;
+      const viewCount  = parseInt(v.viewCount)  || 0;
+      const published  = String(v.publishedAt  || '').slice(0, 30);
+      return env.DB.prepare(
+        `INSERT INTO videos (video_id, channel_id, title, thumbnail_url, category, duration, view_count, published_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(video_id) DO UPDATE SET
+           title          = excluded.title,
+           thumbnail_url  = excluded.thumbnail_url,
+           category       = excluded.category,
+           is_hidden      = 0,
+           duration       = excluded.duration,
+           view_count     = excluded.view_count,
+           published_at   = excluded.published_at`
+      ).bind(videoId, channelId, title, thumb, category, duration, viewCount, published);
+    }).filter(Boolean);
+    if (stmts.length > 0) {
+      await env.DB.batch(stmts);
+      upserted += stmts.length;
+    }
+  }
+  for (let i = 0; i < hiddenVideoIds.length; i += CHUNK) {
+    const chunk = hiddenVideoIds.slice(i, i + CHUNK)
+      .map(id => String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 11))
+      .filter(id => id.length === 11);
+    if (chunk.length === 0) continue;
+    const placeholders = chunk.map(() => '?').join(',');
+    const result = await env.DB.prepare(
+      `UPDATE videos SET is_hidden = 1 WHERE channel_id = ? AND video_id IN (${placeholders})`
+    ).bind(channelId, ...chunk).run();
+    upserted += result.meta?.changes ?? 0;
+  }
+  return json({ ok: true, upserted });
+}
+
+// --- GET /api/channels/:channelId/videos ---
+// category パラメータ省略時は全カテゴリを返す
+async function listChannelVideos({ env, url, ctx, json, match }) {
+  const channelId = match[1];
+  const category  = url.searchParams.get('category');
+  const videosSql = category
+    ? 'SELECT video_id, title, thumbnail_url, category, duration, view_count, published_at, scheduled_at, description, rating, rd, volatility, wins, battles FROM videos WHERE channel_id = ? AND category = ? AND is_hidden = 0 ORDER BY rating DESC, view_count DESC, published_at DESC'
+    : 'SELECT video_id, title, thumbnail_url, category, duration, view_count, published_at, scheduled_at, description, rating, rd, volatility, wins, battles FROM videos WHERE channel_id = ? AND is_hidden = 0 ORDER BY rating DESC, view_count DESC, published_at DESC';
+  const videosStmt = category
+    ? env.DB.prepare(videosSql).bind(channelId, category)
+    : env.DB.prepare(videosSql).bind(channelId);
+  const [rows] = await Promise.all([
+    videosStmt.all(),
+    env.DB.prepare(
+      "UPDATE channels SET last_accessed = datetime('now') WHERE channel_id = ?"
+    ).bind(channelId).run(),
+  ]);
+  // duration=0 の動画 (RSS経由・未判定) をバックグラウンドで詳細取得
+  // detectShortsCategories は Cloudflare からのリダイレクト判定が不安定なため使わない
+  // カテゴリ修正は /refresh (fetchAllVideosViaApi) に委ねる
+  const unchecked = rows.results.filter(v => v.duration === 0);
+  if (unchecked.length > 0) {
+    ctx.waitUntil(fetchVideoDetails(unchecked.map(v => v.video_id), env));
+  }
+  return json(rows.results);
+}
+
+// --- POST /api/vote ---
+async function postVote({ request, env, json, err }) {
+  const body = await request.json().catch(() => null);
+  if (!body?.winner_id || !body?.loser_id || !body?.channel_id) {
+    return err('winner_id, loser_id, channel_id は必須です');
+  }
+
+  // レート制限チェック (KV)
+  const ip       = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+  const today    = new Date().toISOString().slice(0, 10);
+  const kvKey    = `vote:${ip}:${today}`;  // チャンネルをまたいでサイト全体で集計
+  const countStr = await env.RATE_LIMIT_KV.get(kvKey);
+  const count    = parseInt(countStr ?? '0');
+  const DAILY_LIMIT = 200;
+  if (count >= DAILY_LIMIT) {
+    return json({ ok: false, limited: true });
+  }
+
+  // 動画レーティング取得
+  const [w, l] = await Promise.all([
+    env.DB.prepare('SELECT rating, rd, volatility FROM videos WHERE video_id = ?').bind(body.winner_id).first(),
+    env.DB.prepare('SELECT rating, rd, volatility FROM videos WHERE video_id = ?').bind(body.loser_id).first(),
+  ]);
+  if (!w || !l) return err('動画が見つかりません', 404);
+
+  // Glicko-2 更新
+  const G2_TAU   = 0.5;
+  const G2_SCALE = 173.7178;
+  const newW = g2Update(w, l, 1, G2_TAU, G2_SCALE);
+  const newL = g2Update(l, w, 0, G2_TAU, G2_SCALE);
+
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(
+      'UPDATE videos SET rating=?, rd=?, volatility=?, wins=wins+1, battles=battles+1, rating_updated_at=? WHERE video_id=?'
+    ).bind(newW.rating, newW.rd, newW.volatility, now, body.winner_id),
+    env.DB.prepare(
+      'UPDATE videos SET rating=?, rd=?, volatility=?, battles=battles+1, rating_updated_at=? WHERE video_id=?'
+    ).bind(newL.rating, newL.rd, newL.volatility, now, body.loser_id),
+  ]);
+
+  // KV カウントアップ (TTL: 翌日0時まで)
+  const secondsToMidnight = 86400 - (Math.floor(Date.now() / 1000) % 86400);
+  await env.RATE_LIMIT_KV.put(kvKey, String(count + 1), { expirationTtl: secondsToMidnight + 3600 });
+
+  return json({ ok: true, winner: newW, loser: newL });
+}
+
+// --- GET /api/pins/my ---
+async function getMyPins({ env, url, json }) {
+  const sessionId = url.searchParams.get('session') || '';
+  if (!sessionId) return json({ pins: [] });
+  const rows = await env.DB.prepare(
+    'SELECT video_id, x, y FROM reactions WHERE session_id = ?'
+  ).bind(sessionId).all();
+  return json({ pins: rows.results.map(function(r) { return { video_id: r.video_id, x: r.x, y: r.y }; }) });
+}
+
+// --- GET /api/pins/:videoId/seeds ---
+async function getPinSeeds({ env, url, json, match }) {
+  const videoId = match[1];
+  const sessionId = url.searchParams.get('session') || '';
+  const rows = await env.DB.prepare(
+    'SELECT x, y, session_id FROM reactions WHERE video_id = ? ORDER BY updated_at DESC LIMIT 1000'
+  ).bind(videoId).all();
+  const allPins = rows.results;
+  // 自分のピンを別途返却し、pins からは除外（startReactionsLoop で重複表示しないため）
+  const myRow = sessionId ? allPins.find(function(r) { return r.session_id === sessionId; }) : null;
+  const my_pin = myRow ? { x: myRow.x, y: myRow.y } : null;
+  const pins = allPins
+    .filter(function(r) { return !sessionId || r.session_id !== sessionId; })
+    .map(function(r) { return { x: r.x, y: r.y }; });
+  // seeds はヒートマップ用に全ピン（自分含む）から計算
+  const allCoords = allPins.map(function(r) { return { x: r.x, y: r.y }; });
+  return json({ pins, seeds: aggregateToSeeds(allCoords), my_pin, demo_fill: env.DEMO_FILL === '1' });
+}
+
+// --- POST /api/pins ---
+async function postPin({ request, env, json, err }) {
+  const body = await request.json().catch(() => null);
+  if (!body?.video_id || !body?.session_id || body.x == null || body.y == null) {
+    return err('video_id, session_id, x, y は必須です');
+  }
+  const x = parseFloat(body.x);
+  const y = parseFloat(body.y);
+  if (x < 0 || x > 1 || y < 0 || y > 1) return err('x, y は 0.0–1.0 の範囲です');
+  // session_id は最大64文字に制限
+  const sessionId = String(body.session_id).slice(0, 64);
+  const videoId   = String(body.video_id).slice(0, 20);
+  await env.DB.prepare(
+    `INSERT INTO reactions (video_id, session_id, x, y, updated_at)
+     VALUES (?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(video_id, session_id) DO UPDATE SET x = excluded.x, y = excluded.y, updated_at = excluded.updated_at`
+  ).bind(videoId, sessionId, x, y).run();
+  return json({ ok: true });
+}
+
+// --- POST /api/share ---
+async function createShare({ request, env, json, err }) {
+  const body = await request.json().catch(() => null);
+  if (!body?.channels || typeof body.channels !== 'object') return err('channels は必須です');
+  const payload = JSON.stringify({ channels: body.channels, sidebarOrder: body.sidebarOrder ?? [] });
+  if (payload.length > 65536) return err('データが大きすぎます');
+  // 紛らわしい文字（0/O, 1/l/I）を除いた 8 文字コードを生成
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  let code = '';
+  const rand = new Uint8Array(16);
+  crypto.getRandomValues(rand);
+  for (let i = 0; code.length < 8; i++) code += chars[rand[i] % chars.length];
+  await env.RATE_LIMIT_KV.put('share:' + code, payload, { expirationTtl: 365 * 24 * 60 * 60 }); // 1年後に自動削除
+  return json({ ok: true, code });
+}
+
+// --- GET /api/share/:code ---
+async function getShare({ env, json, err, match }) {
+  const raw = await env.RATE_LIMIT_KV.get('share:' + match[1]);
+  if (!raw) return err('共有リンクが見つかりません', 404);
+  const data = JSON.parse(raw);
+  return json({ ok: true, ...data });
 }
 
 // ---------------------------------------------------------------------------
