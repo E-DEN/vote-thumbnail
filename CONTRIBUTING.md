@@ -131,6 +131,7 @@ wrangler secret put ALLOWED_ORIGIN   # 本番ドメイン（例: https://example
 - `var` 禁止（`const` / `let` のみ）
 - 暗黙のグローバル参照禁止。他ファイルの関数・変数は `import` する（`window` 公開や `typeof` でのグローバル判定は使わない）
 - `npx eslint public` が警告 0 件で通ること（`no-undef` / `no-unused-vars` を含む）
+- `npm test`（Node 標準の `node --test`）が通ること。テストは `tests/` に置き、DOM に依存しない純粋関数を対象にする
 - ソースコードに絵文字禁止（i18n 文字列も含む）
 
 ### HTML

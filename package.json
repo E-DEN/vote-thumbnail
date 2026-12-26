@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "",
   "main": "config.example.js",
+  "type": "module",
   "directories": {
     "doc": "docs"
   },
@@ -11,6 +12,8 @@
     "dev:hot": "concurrently \"wrangler pages dev --port 8787 --ip 0.0.0.0\" \"browser-sync start --proxy localhost:8787 --files ./public --port 3000 --no-open\"",
     "db:init": "wrangler d1 execute vote-thumbnail --local --file=db/schema.sql",
     "db:seed": "wrangler d1 execute vote-thumbnail --local --file=db/seed.sql",
+    "test": "node --test",
+    "lint": "eslint public",
     "deploy": "wrangler deploy"
   },
   "keywords": [],
