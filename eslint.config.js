@@ -23,6 +23,32 @@ export default [
         fetch: 'readonly',
         alert: 'readonly',
         confirm: 'readonly',
+        location: 'readonly',
+        history: 'readonly',
+        navigator: 'readonly',
+        performance: 'readonly',
+        getComputedStyle: 'readonly',
+        atob: 'readonly',
+        btoa: 'readonly',
+        Blob: 'readonly',
+        FileReader: 'readonly',
+        TextEncoder: 'readonly',
+        TextDecoder: 'readonly',
+        CompressionStream: 'readonly',
+        DecompressionStream: 'readonly',
+        Image: 'readonly',
+        Path2D: 'readonly',
+        Node: 'readonly',
+        CSS: 'readonly',
+        CSSAnimation: 'readonly',
+        CustomEvent: 'readonly',
+        MouseEvent: 'readonly',
+        MutationObserver: 'readonly',
+        ResizeObserver: 'readonly',
+        IntersectionObserver: 'readonly',
+        // CDN / classic script で読み込まれるライブラリ
+        lucide: 'readonly',
+        anime: 'readonly',
       },
     },
     rules: {
@@ -44,6 +70,10 @@ export default [
       // --- 等値比較 ---
       // == 禁止・=== 必須（null チェックのみ例外）
       'eqeqeq': ['error', 'always', { null: 'ignore' }],
+
+      // --- 未定義変数 ---
+      // 暗黙のグローバル参照 (読み込み順依存) を防ぐ
+      'no-undef': 'error',
 
       // --- 未使用変数 ---
       // _ プレフィックスの引数は意図的なので警告対象外

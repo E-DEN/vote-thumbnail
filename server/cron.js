@@ -31,18 +31,32 @@ export default {
 // ---------------------------------------------------------------------------
 // RSS フェッチ & DB 保存
 // ---------------------------------------------------------------------------
+// 取得を試みたことを記録する。成功/失敗/動画 0 件に関わらず更新し、失敗し続けるチャンネルが
+// 毎分のバッチ枠を占有して他のチャンネルの更新を妨げないようにする
+async function markChecked(channelId, env) {
+  await env.DB.prepare(
+    "UPDATE channels SET last_checked = datetime('now') WHERE channel_id = ?"
+  ).bind(channelId).run();
+}
+
 async function fetchAndSaveRss(channelId, env) {
   const res = await fetch(
     `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`,
     { headers: { 'User-Agent': 'Mozilla/5.0' } }
   );
-  if (!res.ok) return { added: 0, rssStatus: res.status, newVideoIds: [], allVideoIds: [] };
-  const xml = await res.text();
+  // RSS は断続的に 404 を返すことがあるため、API キーがあれば uploads プレイリストの先頭で代替する
+  let apiItems = [];
+  if (!res.ok) apiItems = await fetchLatestViaApi(channelId, env);
+  if (!res.ok && apiItems.length === 0) {
+    await markChecked(channelId, env);
+    return { added: 0, updated: 0, rssStatus: res.status, newVideoIds: [], allVideoIds: [] };
+  }
+  const xml = res.ok ? await res.text() : '';
 
   // <entry> ブロックをすべて抽出
   const entries = [...xml.matchAll(/<entry>([\/\s\S]*?)<\/entry>/g)];
 
-  const items = [];
+  const items = [...apiItems];
   for (const [, entry] of entries) {
     const videoIdMatch   = entry.match(/<yt:videoId>([\w-]{11})<\/yt:videoId>/);
     const titleMatch     = entry.match(/<title>([^<]*)<\/title>/);
@@ -59,7 +73,10 @@ async function fetchAndSaveRss(channelId, env) {
     });
   }
 
-  if (items.length === 0) return { added: 0, rssStatus: 200, newVideoIds: [], allVideoIds: [] };
+  if (items.length === 0) {
+    await markChecked(channelId, env);
+    return { added: 0, updated: 0, rssStatus: 200, newVideoIds: [], allVideoIds: [] };
+  }
 
   // 新規動画のみ INSERT (category は後でバックグラウンド判定)
   const placeholders = items.map(() => '?').join(',');
@@ -69,30 +86,60 @@ async function fetchAndSaveRss(channelId, env) {
   const existingIds = new Set(existing.results.map(r => r.video_id));
   const newItems = items.filter(i => !existingIds.has(i.videoId));
 
-  for (const { videoId, title, publishedAt, thumbnailUrl, viewCount } of newItems) {
-    await env.DB.prepare(
-      `INSERT INTO videos (video_id, channel_id, title, thumbnail_url, category, published_at, view_count)
-       VALUES (?, ?, ?, ?, 'videos', ?, ?)
-       ON CONFLICT(video_id) DO NOTHING`
-    ).bind(videoId, channelId, title, thumbnailUrl, publishedAt, viewCount).run();
+  if (newItems.length > 0) {
+    await env.DB.batch(newItems.map(({ videoId, title, publishedAt, thumbnailUrl, viewCount }) =>
+      env.DB.prepare(
+        `INSERT INTO videos (video_id, channel_id, title, thumbnail_url, category, published_at, view_count)
+         VALUES (?, ?, ?, ?, 'videos', ?, ?)
+         ON CONFLICT(video_id) DO NOTHING`
+      ).bind(videoId, channelId, title, thumbnailUrl, publishedAt, viewCount)
+    ));
   }
 
   // 既存動画の view_count も RSS 値で更新 (API キーなし環境向け)
   const existingItems = items.filter(i => existingIds.has(i.videoId) && i.viewCount > 0);
   let updated = 0;
-  for (const { videoId, viewCount } of existingItems) {
-    const r = await env.DB.prepare(
-      'UPDATE videos SET view_count = ? WHERE video_id = ? AND view_count < ?'
-    ).bind(viewCount, videoId, viewCount).run();
-    updated += r.meta?.changes ?? 0;
+  if (existingItems.length > 0) {
+    const results = await env.DB.batch(existingItems.map(({ videoId, viewCount }) =>
+      env.DB.prepare('UPDATE videos SET view_count = ? WHERE video_id = ? AND view_count < ?')
+        .bind(viewCount, videoId, viewCount)
+    ));
+    updated = results.reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
   }
 
-  // last_checked を更新
-  await env.DB.prepare(
-    "UPDATE channels SET last_checked = datetime('now') WHERE channel_id = ?"
-  ).bind(channelId).run();
+  await markChecked(channelId, env);
 
-  return { added: newItems.length, updated, rssStatus: 200, newVideoIds: newItems.map(i => i.videoId), allVideoIds: items.map(i => i.videoId) };
+  return { added: newItems.length, updated, rssStatus: res.status, newVideoIds: newItems.map(i => i.videoId), allVideoIds: items.map(i => i.videoId) };
+}
+
+// ---------------------------------------------------------------------------
+// RSS が使えないときの代替: uploads プレイリストの先頭 15 件を API で取得する (API 1 リクエスト)
+// タイトル・再生数・長さなどの詳細は、新規動画に対して呼び出し側の fetchVideoDetails が補完する
+// ---------------------------------------------------------------------------
+async function fetchLatestViaApi(channelId, env) {
+  if (!env.YOUTUBE_API_KEY) return [];
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=UU${channelId.slice(2)}&maxResults=15&key=${env.YOUTUBE_API_KEY}`
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    const items = [];
+    for (const item of (data.items ?? [])) {
+      const videoId = item.snippet?.resourceId?.videoId;
+      if (!videoId || videoId.length !== 11) continue;
+      items.push({
+        videoId,
+        title:        String(item.snippet?.title ?? '').slice(0, 500),
+        publishedAt:  item.snippet?.publishedAt ?? null,
+        thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
+        viewCount:    0,
+      });
+    }
+    return items;
+  } catch {
+    return [];
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -1,12 +1,8 @@
-﻿// PC版(public/index.html):         <script src="js/reactions-utils.js">
-// モバイル版(public/mobile/index.html): <script src="../js/reactions-utils.js">
-//
-// グローバルスコープ (var / function) で公開することで、
-// <script type="module"> な app.js 双方から参照可能にする。
+﻿// PC 版 (js/app.js) とモバイル版 (mobile/js/reaction.js) で共有するリアクションピンの純粋ヘルパー
 
 // ピンカラーパレット [key, light, dark]
 // key: アクセントカラー / light: 低密度ピン / dark: 高密度ピン
-var PIN_PALETTES = {
+export const PIN_PALETTES = {
   '#ec4899': ['#ec4899', '#f472b6', '#db2777'],  // pink:   key→light→dark
   '#00b0f4': ['#00b0f4', '#38bdf8', '#0284c7'],  // sky
   '#57f287': ['#57f287', '#4ade80', '#16a34a'],  // green
@@ -15,12 +11,12 @@ var PIN_PALETTES = {
 };
 
 // ピン落下アニメーション定数
-var PIN_DROP_HEIGHT  = 55;    // px: ピン落下高さ
-var PIN_DROP_SPEED   = 1.5;   // s:  落下アニメーション時間
-var PIN_FADE_IN_FRAC = 0.05;  // Web Animations フェードイン開始割合
+export const PIN_DROP_HEIGHT  = 55;    // px: ピン落下高さ
+export const PIN_DROP_SPEED   = 1.5;   // s:  落下アニメーション時間
+export const PIN_FADE_IN_FRAC = 0.05;  // Web Animations フェードイン開始割合
 
 // density (0-1) とパレット [key, light, dark] からピン色を RGB 文字列で返す
-function pinColorFromDensity(d, palette) {
+export function pinColorFromDensity(d, palette) {
   function hexToRgb(h) {
     h = h.replace('#', '');
     return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
@@ -37,7 +33,7 @@ function pinColorFromDensity(d, palette) {
 // KDE 重み計算（bandwidth=0.07）
 // 戻り値: { cum: 累積分布配列, total: 合計 }
 // cum/total は pinSampleFromKde でルーレット選択に使用
-function pinComputeKde(pins) {
+export function pinComputeKde(pins) {
   const n = pins.length;
   if (n < 2) return null;
   const bw2 = 0.07 * 0.07;
@@ -63,7 +59,7 @@ function pinComputeKde(pins) {
 
 // グリッドクラスタリング（表示ピン密度計算に使用）
 // 戻り値: [{ pin, pins, count, cent }] 降順ソート済み
-function pinComputeClusters(pins) {
+export function pinComputeClusters(pins) {
   const GRID = 10;
   const cellPins = {};
   for (const p of pins) {
@@ -93,7 +89,7 @@ function pinComputeClusters(pins) {
 // 表示ピン一覧を構築（密集度重みで最大 count 本を選択）
 // pins: 全ピン配列（コピーして使用）, count: 最大表示数
 // 戻り値: [{ x, y, density }] シャッフル済み
-function pinBuildPlaced(pins, count) {
+export function pinBuildPlaced(pins, count) {
   const allPins = pins.slice();
   if (!allPins.length) return [];
   const clusters = pinComputeClusters(allPins);
@@ -135,7 +131,7 @@ function pinBuildPlaced(pins, count) {
 
 // ピン DOM 要素を生成（落下アニメーション付き）
 // palette: PIN_PALETTES の値 [key, light, dark]
-function pinMakeElement(x, y, density, skipDropAnim, pinProps, palette) {
+export function pinMakeElement(x, y, density, skipDropAnim, pinProps, palette) {
   const d = density != null ? density : 0.5;
   const baseScale = 0.6 + 0.8 * d;
   const scale = (pinProps && pinProps._scale != null) ? pinProps._scale : baseScale + (Math.random() - 0.5) * 0.4;
@@ -190,7 +186,7 @@ function pinMakeElement(x, y, density, skipDropAnim, pinProps, palette) {
 
 // ローカル環境のみ: ピン数が少ない場合にダミーで補完（表示確認用）
 // pins: 対象配列（破壊的変更あり）, target: 目標件数
-function pinFillDummy(pins, target) {
+export function pinFillDummy(pins, target) {
   if (pins.length >= target) return;
   function gauss(mean, sd) {
     let u, v;

@@ -1,6 +1,5 @@
 ﻿// storage.js — チャンネル・動画ストレージ + API ヘルパー
 import { state, LS_CHANNELS, LS_VIDEOS } from './state.js';
-import { saveRating } from './rating.js';
 
 // --- チャンネル ---
 export function loadChannels() {

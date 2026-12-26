@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { state } from './state.js';
 import { saveChannels } from './storage.js';
 import { showToast } from './toast.js';

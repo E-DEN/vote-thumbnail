@@ -1,7 +1,8 @@
 import { state, LS_SORT } from './state.js';
 import { filteredVideos } from './storage.js';
 import { formatDuration } from './format.js';
-import { getRating } from './rating.js';
+import { sortVideos } from './video-sort.js';
+import { destroyDepthGallery } from './depth-gallery.js';
 
 // --- 一覧状態 ---
 let _listMode = localStorage.getItem('thumb-list-mode') || 'grid';
@@ -21,7 +22,6 @@ let _buildVideoMeta;
 let _buildPinDot;
 let _openModalReactions;
 let _getI18nDicts;
-let _destroyDepthGallery;
 
 export function configureListView(config) {
   _rebuildRatingRankMap = config.rebuildRatingRankMap;
@@ -30,7 +30,6 @@ export function configureListView(config) {
   _buildPinDot = config.buildPinDot;
   _openModalReactions = config.openModalReactions;
   _getI18nDicts = config.getI18nDicts;
-  _destroyDepthGallery = config.destroyDepthGallery;
 }
 
 export function getListMode() {
@@ -87,11 +86,23 @@ const _GALLERY_PATTERNS = [
   [4, [3, 2, 3, 2]],
 ];
 
+export function getListPage() {
+  return _listPage;
+}
+
+// 再描画後に、再描画前と同じ件数まで追加読み込みしてスクロール位置を復元可能にする
+export function restoreListPages(target) {
+  const append = _listMode === 'grid' ? _appendGridPage : _appendGalleryPage;
+  while (_listPage < target && _listPage * _LIST_PAGE_SIZE < _listSortedPool.length) {
+    append();
+  }
+}
+
 export function renderList() {
   _rebuildRatingRankMap();
   const _listViewBar = document.getElementById('listViewBar');
   // depth以外のモードに切り替わったときはdepthを破棄
-  if (_destroyDepthGallery) _destroyDepthGallery();
+  destroyDepthGallery();
   if (_listMode === 'grid') { _renderGrid(); return; }
   // ギャラリーモード
   const grid = document.getElementById('listGrid');
@@ -139,25 +150,7 @@ export function renderList() {
 
 // 全カテゴリ共通: ソート済み全件プールを構築する
 export function _buildSortedPool() {
-  const pool = filteredVideos().slice();
-  const asc = (_sortDir === 'asc');
-  if (_listSortOrder === 'date') {
-    pool.sort(function(a, b) {
-      const cmp = (b.publishedAt || '') < (a.publishedAt || '') ? -1 : 1;
-      return asc ? -cmp : cmp;
-    });
-  } else if (_listSortOrder === 'views') {
-    pool.sort(function(a, b) {
-      const cmp = (b.viewCount || 0) - (a.viewCount || 0);
-      return asc ? -cmp : cmp;
-    });
-  } else if (_listSortOrder === 'rating') {
-    pool.sort(function(a, b) {
-      const cmp = getRating(b.id) - getRating(a.id);
-      return asc ? -cmp : cmp;
-    });
-  }
-  return pool;
+  return sortVideos(filteredVideos(), _listSortOrder, _sortDir);
 }
 
 // 全カテゴリ共通: 次ページ分のセルをグリッドに追記する

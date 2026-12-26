@@ -9,6 +9,8 @@
 // ============================================================
 //  Spring Physics
 // ============================================================
+import { t } from './i18n.js';
+
 class _GooSpring {
   constructor(v, k = 180, d = 15) { this.cur = v; this.target = v; this.vel = 0; this.k = k; this.d = d; }
   set(t) { this.target = t; }

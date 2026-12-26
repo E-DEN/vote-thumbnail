@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 import { filteredVideos } from './storage.js';
 import { getRating } from './rating.js';
 import { formatRelTime, formatViewsShort, descToHtml } from './format.js';

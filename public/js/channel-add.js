@@ -1,3 +1,5 @@
+import { pickDominantCategory } from './video-sort.js';
+import { t } from './i18n.js';
 import { state, LS_CAT } from './state.js';
 import { saveChannels, fetchChannelVideos } from './storage.js';
 import { showToast } from './toast.js';
@@ -124,9 +126,7 @@ export async function addChannelFromSidebarInput() {
     await selectChannel(ch.channel_id);
     // チャンネル追加後: 最多カテゴリに強制切り替え
     if (state.allVideos.length) {
-      const _ac = { videos: 0, shorts: 0, live: 0 };
-      state.allVideos.forEach(function(v) { if (_ac[v.category] !== undefined) _ac[v.category]++; });
-      state.currentCat = ['live','shorts','videos'].reduce(function(a, b) { return _ac[b] > _ac[a] ? b : a; });
+      state.currentCat = pickDominantCategory(state.allVideos);
       localStorage.setItem(LS_CAT, state.currentCat);
       document.querySelectorAll('.cat-seg-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.cat === state.currentCat); });
       renderCurrentView();
@@ -137,9 +137,7 @@ export async function addChannelFromSidebarInput() {
         const count = await importAllChannelVideos(ch.channel_id, msg => { showToast(msg, 'loading'); });
         state.allVideos = await fetchChannelVideos(ch.channel_id);
         // 全件取得後も最多カテゴリを維持
-        const _ac2 = { videos: 0, shorts: 0, live: 0 };
-        state.allVideos.forEach(function(v) { if (_ac2[v.category] !== undefined) _ac2[v.category]++; });
-        state.currentCat = ['live','shorts','videos'].reduce(function(a, b) { return _ac2[b] > _ac2[a] ? b : a; });
+        state.currentCat = pickDominantCategory(state.allVideos);
         localStorage.setItem(LS_CAT, state.currentCat);
         document.querySelectorAll('.cat-seg-btn').forEach(function(b) { b.classList.toggle('active', b.dataset.cat === state.currentCat); });
         renderCurrentView();
@@ -229,4 +227,73 @@ export function initChannelAdd() {
 
   addBtn.addEventListener('click', submitWelcomeAdd);
   handleInput.addEventListener('keydown', e => { if (e.key === 'Enter') submitWelcomeAdd(); });
+}
+
+// コンパクトサイドバー用のチャンネル追加ポップオーバー
+export function initCompactAdd() {
+  // コンパクトモード: チャンネル追加ポップオーバーを生成
+  const _compactAddBtn = document.getElementById('sidebarCompactAddBtn');
+  const _compactAddPop = document.createElement('div');
+  _compactAddPop.className = 'sidebar-compact-add-pop';
+  _compactAddPop.hidden = true;
+  _compactAddPop.innerHTML =
+    '<div class="sidebar-compact-add-input-row">' +
+    '<input class="sidebar-compact-add-input" id="sidebarCompactInput" type="text" autocomplete="off" placeholder="URL / @handle">' +
+    '<button class="sidebar-compact-add-submit" id="sidebarCompactSubmit">' +
+    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>' +
+    '</button></div>' +
+    '<div class="sidebar-compact-add-status" id="sidebarCompactStatus"></div>';
+  document.body.appendChild(_compactAddPop);
+
+  // sidebarSearchStatus の変化をコンパクトステータスに転写
+  new MutationObserver(function() {
+    const cst = document.getElementById('sidebarCompactStatus');
+    if (!cst || _compactAddPop.hidden) return;
+    const src = document.getElementById('sidebarSearchStatus');
+    cst.textContent = src.textContent;
+    cst.className = 'sidebar-compact-add-status' +
+      (src.classList.contains('error') ? ' error' : src.classList.contains('ok') ? ' ok' : '');
+  }).observe(document.getElementById('sidebarSearchStatus'), { childList: true, characterData: true, subtree: true });
+
+  function _openCompactPop() {
+    const rect = _compactAddBtn.getBoundingClientRect();
+    _compactAddPop.hidden = false;
+    _compactAddPop.style.top  = rect.top + 'px';
+    _compactAddPop.style.left = (rect.right + 8) + 'px';
+    requestAnimationFrame(function() { _compactAddPop.classList.add('visible'); });
+    const inp = document.getElementById('sidebarCompactInput');
+    inp.value = '';
+    document.getElementById('sidebarCompactStatus').textContent = '';
+    inp.focus();
+  }
+  function _closeCompactPop() {
+    _compactAddPop.classList.remove('visible');
+    setTimeout(function() { _compactAddPop.hidden = true; }, 160);
+  }
+  async function _submitCompactAdd() {
+    const inp = document.getElementById('sidebarCompactInput');
+    const val = inp.value.trim();
+    if (!val) return;
+    inp.value = '';
+    document.getElementById('sidebarSearchInput').value = val;
+    await addChannelFromSidebarInput();
+    _closeCompactPop();
+  }
+
+  _compactAddBtn.addEventListener('click', function(e) {
+    e.stopPropagation();
+    if (_compactAddPop.hidden) _openCompactPop();
+    else _closeCompactPop();
+  });
+  document.getElementById('sidebarCompactInput').addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') _submitCompactAdd();
+    if (e.key === 'Escape') { e.stopPropagation(); _closeCompactPop(); }
+  });
+  applyUrlDecodePaste(document.getElementById('sidebarCompactInput'));
+  document.getElementById('sidebarCompactSubmit').addEventListener('click', _submitCompactAdd);
+  document.addEventListener('click', function(e) {
+    if (!_compactAddPop.hidden && !_compactAddPop.contains(e.target) && e.target !== _compactAddBtn) {
+      _closeCompactPop();
+    }
+  });
 }

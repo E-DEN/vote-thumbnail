@@ -1,14 +1,16 @@
 // mobile/js/app.js
 // モバイル専用アプリケーションロジック
+import { pickDominantCategory, sortVideos } from '../../js/video-sort.js';
+import { t, applyLang } from '../../js/i18n.js';
 import { state, LS_CAT, LS_SORT, LS_CHANNELS, LS_API_KEY, LS_RSS_ONLY, LS_SIDEBAR_ORDER, WASHOKU_PALETTE } from '../../js/state.js';
-import { loadRating, applyVoteLocal, syncVoteToServer, getVotePair, setVotePair, pickPair, _playedPairs, _pairKey, getRating, getRd, getWins, getBattles } from '../../js/rating.js';
+import { loadRating, applyVoteLocal, syncVoteToServer, getVotePair, setVotePair, pickPair, _playedPairs, _pairKey, getRating, getWins, getBattles } from '../../js/rating.js';
 import { loadChannels, saveChannels, loadVideosForChannel, saveVideosForChannel, fetchChannelVideos, filteredVideos } from '../../js/storage.js';
-import { formatViews, formatRelTime, formatViewsShort, descToHtml } from '../../js/format.js';
-import { showToast, showToastPromise, closeToast } from '../../js/toast.js';
+import { descToHtml } from '../../js/format.js';
+import { showToast } from '../../js/toast.js';
 import { getStoredApiKey, getRssOnly, apiKeyHeaders, channelKeyFromInput } from '../../js/channel.js';
 import { _M_SVG_EYE, _M_SVG_CLK, _M_SVG_STAR, _M_SVG_PLAY, _M_SVG_PAUSE, _M_SVG_FULLSCREEN, _M_SVG_FULLSCREEN_EXIT, _M_SVG_PIN, _mBuildMeta, _mBuildPinDot } from './ui-helpers.js';
 import { _suppressHistory, setSuppressHistory } from './shared-state.js';
-import { loadMyPins, mRsApplyPalette, mRsShowMyPin, mRsOpenMode, openVideoInReaction, renderReaction, mRsRenderPlaylist, mRsSaveCatState, _mRsMyPins, _mRsPinColor, _mRsMaxPins, _mRsPinOpacity, _mRsTransportVisible, _mRsCurrentVideoId, _mRsUpdateSortUI, initReaction, resetCurrentVideo, initReactionUI, _mRsDummyEnabled, LS_RS_DUMMY, setDummyEnabled } from './reaction.js';
+import { loadMyPins, mRsOpenMode, openVideoInReaction, renderReaction, mRsSaveCatState, _mRsMyPins, _mRsPinColor, _mRsMaxPins, _mRsPinOpacity, _mRsTransportVisible, _mRsCurrentVideoId, _mRsUpdateSortUI, initReaction, resetCurrentVideo, initReactionUI, _mRsDummyEnabled, setDummyEnabled } from './reaction.js';
 import { sidebarOrder, replaceSidebarOrder, loadSidebarOrder, saveSidebarOrder, syncSidebarOrder } from '../../js/sidebar-order.js';
 import { buildMobileHash as buildHash, parseMobileHash as parseHash } from '../../js/router.js';
 import { currentTheme, configureTheme, applyTheme } from '../../js/theme.js';
@@ -17,9 +19,7 @@ const LS_LIST_SORT_DIR = 'thumb-sort-dir';
 const LS_VOTE_SHOW_TITLE = 'thumb-vote-show-title';
 let _voteShowTitle = localStorage.getItem(LS_VOTE_SHOW_TITLE) === 'true';
 
-
 // オブジェクトエイリアス（参照が同一なので変更は state に反映される）
-const ratingData = state.ratingData;
 const channels   = state.channels;
 
 // モバイル固有状態
@@ -69,11 +69,8 @@ async function selectChannel(key) {
   }
 
   // 現在カテゴリに動画がなければ有効なカテゴリに切り替え
-  const counts = { videos: 0, shorts: 0, live: 0 };
-  state.allVideos.forEach(v => { if (counts[v.category] !== undefined) counts[v.category]++; });
-  if (!counts[state.currentCat]) {
-    state.currentCat = counts.live >= counts.videos && counts.live >= counts.shorts ? 'live'
-               : counts.shorts > counts.videos ? 'shorts' : 'videos';
+  if (!state.allVideos.some(v => v.category === state.currentCat)) {
+    state.currentCat = pickDominantCategory(state.allVideos);
     localStorage.setItem(LS_CAT, state.currentCat);
   }
 
@@ -108,8 +105,6 @@ function syncChannelMeta(key, ch) {
     }
   }).catch(() => {});
 }
-
-
 
 // --- チャンネルパネル ---
 
@@ -244,7 +239,7 @@ function _openFolderMenu(item, anchorEl) {
             saveVideosForChannel(key, state.allVideos);
             renderCurrentTab();
           }
-        } catch (_) { /* ignore */ }
+        } catch { /* ignore */ }
         if (cardEl) cardEl.classList.remove('m-ch-refreshing');
       }
       if (folderEl) folderEl.classList.remove('m-ch-refreshing');
@@ -513,7 +508,7 @@ async function _mImportFromShareCode(code) {
           const folder = sidebarOrder.find(i => i.type === 'folder' && i.children?.includes(id));
           if (folder) _list?.querySelector(`.sidebar-folder[data-folder-id="${folder.id}"]`)?.classList.add('m-ch-refreshing');
         });
-        let totalVideos = 0, addedVideos = 0, updatedVideos = 0;
+        let totalVideos = 0;
         for (const id of selectedIds) {
           const card = _list?.querySelector(`.sidebar-channel-item[data-key="${id}"]`);
           if (card) card.classList.add('m-ch-refreshing');
@@ -529,8 +524,6 @@ async function _mImportFromShareCode(code) {
               if (cur) cur.replaceWith(newCard);
             }
             if (d.total != null) totalVideos += d.total;
-            if (d.added != null) addedVideos += d.added;
-            if (d.updated != null) updatedVideos += d.updated;
           } catch { /* ignore */ }
           const fin = _list?.querySelector(`.sidebar-channel-item[data-key="${id}"]`);
           if (fin) fin.classList.remove('m-ch-refreshing');
@@ -789,7 +782,6 @@ function _mUpdateFeedback(cx, cy) {
 
   if (srcIsCard && targetCard) {
     const inChildren    = !!targetCard.closest('.sidebar-folder-children');
-    const srcInChildren = !!_mSrcEl.closest('.sidebar-folder-children');
     const r = targetCard.getBoundingClientRect();
     const relY = (cy - r.top) / r.height;
     // フォルダ内最後チャンネルの下半分 → インジケーターは後続処理で表示
@@ -1016,7 +1008,6 @@ function _mEndDrag(cx, cy) {
     const srcIsCard    = _mSrcEl.classList.contains('sidebar-channel-item');
     if (srcIsCard && targetCard && targetCard !== _mSrcEl) {
       const inChildren    = !!targetCard.closest('.sidebar-folder-children');
-      const srcInChildren = !!_mSrcEl.closest('.sidebar-folder-children');
       const r = targetCard.getBoundingClientRect();
       const relY = (cy - r.top) / r.height;
       if (inChildren) {
@@ -1283,7 +1274,7 @@ function _mEndDrag(cx, cy) {
         }
       }
     };
-    const onCancel = ev => {
+    const onCancel = () => {
       document.body.style.touchAction = '';
       srcEl.style.touchAction = '';
       document.removeEventListener('touchmove',   onMove);
@@ -1322,7 +1313,6 @@ function _mEndDrag(cx, cy) {
 
 })();
 let _chMenuTarget = null;
-
 
 let _chMenuIconsCreated = false;
 function _openChMenu(key, anchorEl) {
@@ -1401,7 +1391,7 @@ async function _refreshMobileChannel(key) {
     state.allVideos = await fetchChannelVideos(key);
     saveVideosForChannel(key, state.allVideos);
     renderCurrentTab();
-  } catch (e) {
+  } catch {
     showToast(t('status-connection-err'), true);
   } finally {
     // スピナーを除去（renderChannelPanel 再描画前に外しておく）
@@ -1538,7 +1528,6 @@ function switchTab(tab) {
 
   // カテゴリサブバーの表示切り替え
   const catBar = document.getElementById('mCatBar');
-  const content = document.getElementById('mContent');
   if (CAT_TABS.has(tab)) {
     catBar.hidden = false;
   } else {
@@ -1658,17 +1647,7 @@ function renderList() {
 function _buildListPool() {
   const sort = localStorage.getItem(LS_SORT) || 'rating';
   const dir  = localStorage.getItem(LS_LIST_SORT_DIR) || 'desc';
-  const pool = filteredVideos().slice();
-  if (sort === 'date') {
-    pool.sort((a, b) => (b.publishedAt || '') < (a.publishedAt || '') ? -1 : 1);
-  } else if (sort === 'rating') {
-    pool.sort((a, b) => getRating(b.id) - getRating(a.id));
-  } else {
-    // views (デフォルト)
-    pool.sort((a, b) => (b.viewCount || 0) - (a.viewCount || 0));
-  }
-  if (dir === 'asc') pool.reverse();
-  return pool;
+  return sortVideos(filteredVideos(), sort === 'date' || sort === 'rating' ? sort : 'views', dir);
 }
 
 function _appendListPage() {
@@ -2043,8 +2022,8 @@ function mOpenSub(name) {
   const titleEl = document.getElementById('mSetSubTitle');
   if (titleEl) {
     const labels = {
-      apikey: typeof t === 'function' ? t('settings-tab-apikey') : 'APIキー',
-      data: typeof t === 'function' ? t('settings-tab-data') : 'データ'
+      apikey: t('settings-tab-apikey'),
+      data: t('settings-tab-data')
     };
     titleEl.textContent = labels[name] || name;
   }
@@ -2131,10 +2110,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // テーマ・言語を localStorage から復元
   applyTheme(currentTheme);
 
-  if (typeof applyLang === 'function') {
-    const savedLang = localStorage.getItem('thumb-lang') || 'ja';
-    applyLang(savedLang);
-  }
+  applyLang(localStorage.getItem('thumb-lang') || 'ja');
 
   // チャンネル・レーティングをロード
   loadChannels();
@@ -2146,7 +2122,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // イベントリスナー: チャンネルパネルボタン
   document.getElementById('mChPanelBtn').addEventListener('click', openChannelPanel);
-  document.getElementById('mChOverlay').addEventListener('click', e => { if (_mDragging) return; closeChannelPanel(); });
+  document.getElementById('mChOverlay').addEventListener('click', () => { if (_mDragging) return; closeChannelPanel(); });
 
   // ウェルカム入力フォーム
   document.getElementById('mWelcomeAddSubmitBtn').addEventListener('click', () => {
@@ -2432,11 +2408,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // 設定モーダル: 言語切り替え
   document.getElementById('mLangBtnJa').addEventListener('click', function() {
-    if (typeof applyLang === 'function') applyLang('ja');
+    applyLang('ja');
     mSyncLangSeg();
   });
   document.getElementById('mLangBtnEn').addEventListener('click', function() {
-    if (typeof applyLang === 'function') applyLang('en');
+    applyLang('en');
     mSyncLangSeg();
   });
 
@@ -2457,18 +2433,18 @@ document.addEventListener('DOMContentLoaded', function() {
     const statusEl = document.getElementById('mApikeyStatus');
     const val = input.value.trim();
     if (!val) {
-      if (statusEl) { statusEl.textContent = typeof t === 'function' ? t('apikey-err-empty') : 'APIキーを入力してください'; statusEl.style.color = 'var(--err)'; }
+      if (statusEl) { statusEl.textContent = t('apikey-err-empty'); statusEl.style.color = 'var(--err)'; }
       return;
     }
     if (!/^AIzaSy[A-Za-z0-9_-]{33}$/.test(val)) {
-      if (statusEl) { statusEl.textContent = typeof t === 'function' ? t('apikey-err-format') : 'APIキーの形式が正しくありません'; statusEl.style.color = 'var(--err)'; }
+      if (statusEl) { statusEl.textContent = t('apikey-err-format'); statusEl.style.color = 'var(--err)'; }
       return;
     }
     localStorage.setItem(LS_API_KEY, val);
     const delBtn = document.getElementById('mApikeyDelete');
     if (delBtn) delBtn.hidden = false;
     if (statusEl) {
-      statusEl.textContent = typeof t === 'function' ? t('apikey-saved') : '保存しました';
+      statusEl.textContent = t('apikey-saved');
       statusEl.style.color = 'var(--ok)';
       setTimeout(() => { statusEl.textContent = ''; statusEl.style.color = ''; }, 2000);
     }
@@ -2510,7 +2486,7 @@ document.addEventListener('DOMContentLoaded', function() {
     URL.revokeObjectURL(url);
     const statusEl = document.getElementById('mDataStatus');
     if (statusEl) {
-      statusEl.textContent = typeof t === 'function' ? t('settings-data-exported') : 'エクスポートしました';
+      statusEl.textContent = t('settings-data-exported');
       statusEl.style.color = '';
       setTimeout(() => { statusEl.textContent = ''; }, 2000);
     }
@@ -2537,12 +2513,12 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         renderChannelPanel();
         if (statusEl) {
-          statusEl.textContent = typeof t === 'function' ? t('settings-data-imported') : 'インポートしました';
+          statusEl.textContent = t('settings-data-imported');
           statusEl.style.color = 'var(--ok)';
         }
-      } catch (err) {
+      } catch {
         if (statusEl) {
-          statusEl.textContent = typeof t === 'function' ? t('settings-data-import-err') : 'インポートに失敗しました';
+          statusEl.textContent = t('settings-data-import-err');
           statusEl.style.color = 'var(--err)';
         }
       }
@@ -2609,7 +2585,7 @@ document.addEventListener('DOMContentLoaded', function() {
         document.body.removeChild(ta);
       }
       _mCodeStatusMsg(t('preset-copied'), true);
-    } catch (e) {
+    } catch {
       _mCodeStatusMsg(t('preset-import-err'), false);
     }
   });
@@ -2644,7 +2620,7 @@ document.addEventListener('DOMContentLoaded', function() {
         document.body.removeChild(ta);
       }
       _mCodeStatusMsg(t('share-link-copied'), true);
-    } catch (e) {
+    } catch {
       _mCodeStatusMsg(t('share-link-err'), false);
     }
   });
@@ -2731,7 +2707,7 @@ document.addEventListener('DOMContentLoaded', function() {
       } else {
         showToast(t('preset-imported'));
       }
-    } catch (e) {
+    } catch {
       inp.classList.add('error');
       showToast(t('preset-import-err'), 'err');
     }
@@ -2793,7 +2769,6 @@ document.addEventListener('DOMContentLoaded', function() {
   catBar.hidden = false;
 
   // 共有コードのインポート共通処理（モジュールスコープに移動済み）
-
 
   // 共有リンク（#s=XXXXXXXX）を検出してインポート
   async function _checkShareLink() {

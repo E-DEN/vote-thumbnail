@@ -1,3 +1,4 @@
+import { t, getLang } from './i18n.js';
 import { state, WASHOKU_PALETTE } from './state.js';
 import { saveChannels, fetchChannelVideos } from './storage.js';
 import { showToast } from './toast.js';
@@ -399,7 +400,7 @@ function _showFolderColorPop(anchorRect, folder) {
     const isNone = entry.hue == null;
     sw.className = 'folder-color-swatch' + (isNone ? ' folder-color-swatch--none' : '') + (isNone ? (folder.color == null ? ' active' : '') : (folder.color === entry.hue ? ' active' : ''));
     if (!isNone) sw.style.background = 'hsl(' + entry.hue + ',40%,52%)';
-    sw.title = _lang === 'ja' ? entry.name : entry.en;
+    sw.title = getLang() === 'ja' ? entry.name : entry.en;
     sw.addEventListener('click', function(e) {
       e.stopPropagation();
       folder.color = isNone ? null : entry.hue;
@@ -899,7 +900,7 @@ function buildFolderItem(folder) {
           const isNone = entry.hue == null;
           sw.className = 'folder-color-swatch' + (isNone ? ' folder-color-swatch--none' : '') + (isNone ? (folder.color == null ? ' active' : '') : (folder.color === entry.hue ? ' active' : ''));
           if (!isNone) sw.style.background = 'hsl(' + entry.hue + ',40%,52%)';
-          sw.title = _lang === 'ja' ? entry.name : entry.en;
+          sw.title = getLang() === 'ja' ? entry.name : entry.en;
           if (!isNone) sw.dataset.hue = entry.hue;
           sw.addEventListener('click', function(e) { e.stopPropagation(); applyColor(isNone ? null : entry.hue); });
           grid.appendChild(sw);

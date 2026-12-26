@@ -1,9 +1,10 @@
 // lang.js — 言語ポップオーバー・言語インポートダイアログ
-// i18n.js より後、app.js より前に読み込む前提
+
+import { t, getLang, applyLang, getRegisteredLangs, unregisterLang, loadLangJSON, downloadLangTemplate } from './i18n.js';
 
 // ── ダイアログ構築 ────────────────────────────────────────────
 
-function rebuildLangDialog() {
+export function rebuildLangDialog() {
   const list = document.getElementById('langOptionList');
   if (!list) return;
   list.innerHTML = '';
@@ -11,7 +12,7 @@ function rebuildLangDialog() {
   let extCodes = [];
   try {
     extCodes = JSON.parse(localStorage.getItem('thumb-ext-langs') || '[]').map(function (x) { return x.code; });
-  } catch (e) {}
+  } catch {}
 
   getRegisteredLangs().forEach(function (langItem) {
     const code  = langItem.code;
@@ -19,9 +20,9 @@ function rebuildLangDialog() {
     const isExt = extCodes.includes(code);
 
     const btn = document.createElement('button');
-    btn.className = 'lang-option-item' + (code === _lang ? ' active' : '');
+    btn.className = 'lang-option-item' + (code === getLang() ? ' active' : '');
     btn.innerHTML =
-      '<span class="lang-option-check">' + (code === _lang ? '\u2713' : '') + '</span>' +
+      '<span class="lang-option-check">' + (code === getLang() ? '\u2713' : '') + '</span>' +
       '<span style="flex:1">' + label + '</span>' +
       (isExt
         ? '<span class="lang-option-del" data-code="' + code + '" style="margin-left:4px;opacity:0.5;font-size:12px;padding:0 4px;line-height:1">\u2715</span>'
@@ -36,24 +37,14 @@ function rebuildLangDialog() {
           const saved = JSON.parse(localStorage.getItem('thumb-ext-langs') || '[]')
             .filter(function (x) { return x.code !== delCode; });
           localStorage.setItem('thumb-ext-langs', JSON.stringify(saved));
-        } catch (err) {}
+        } catch {}
         unregisterLang(delCode);
-        if (_lang === delCode) applyLang('ja');
-        if (typeof _normalizeSortBtnWidths === 'function') { _normalizeSortBtnWidths(); }
-        if (typeof renderList === 'function') {
-          if (typeof _listMode !== 'undefined' && _listMode === 'grid') { _renderGrid(); } else { renderList(); }
-        }
-        if (typeof renderRanking === 'function' && typeof currentView !== 'undefined' && currentView === 'ranking') { renderRanking(); }
+        if (getLang() === delCode) applyLang('ja');
         rebuildLangDialog();
         return;
       }
       applyLang(code);
       rebuildLangDialog();
-      if (typeof _normalizeSortBtnWidths === 'function') { _normalizeSortBtnWidths(); }
-      if (typeof renderList === 'function') {
-        if (typeof _listMode !== 'undefined' && _listMode === 'grid') { _renderGrid(); } else { renderList(); }
-      }
-      if (typeof renderRanking === 'function' && typeof currentView !== 'undefined' && currentView === 'ranking') { renderRanking(); }
       const addSec = document.getElementById('langAddSection');
       if (addSec) addSec.hidden = true;
       closePopover();
@@ -180,13 +171,9 @@ function closePopover() {
       try {
         loadLangJSON(text);
         rebuildLangDialog();
-        applyLang(_lang);
-        if (typeof _normalizeSortBtnWidths === 'function') { _normalizeSortBtnWidths(); }
-        if (typeof renderList === 'function') {
-          if (typeof _listMode !== 'undefined' && _listMode === 'grid') { renderListGrid(); } else { renderList(); }
-        }
+        applyLang(getLang());
         closePopover();
-      } catch (e) {
+      } catch {
         alert(t('lang-err'));
       }
     }
