@@ -6,6 +6,9 @@
 //
 // 検索語は 1 つだけ保持し、画面内のすべての検索ボックス (.title-search-input) と同期する。
 // 検索ボックスは虫眼鏡ボタン (.title-search-toggle) で開閉する。閉じると絞り込みも解除される。
+// 開閉の状態は並び替えなどと同様にリロード後も保持する (検索語は保持しない)。
+
+const LS_OPEN = 'thumb-title-search-open';
 
 let query = '';
 
@@ -84,11 +87,16 @@ function syncInputs() {
   if (query !== '') toggles().forEach(g => setOpen(g, true));
 }
 
-/** 検索語を消して検索ボックスを閉じる (チャンネル切替時など)。onChange は呼ばない */
+/** 検索語を消す (チャンネル切替時など)。検索ボックスの開閉は変えない。onChange は呼ばない */
 export function resetTitleQuery() {
   query = '';
   syncInputs();
-  toggles().forEach(g => setOpen(g, false));
+}
+
+// ユーザー操作による開閉だけを保存する
+function toggleByUser(group, open) {
+  setOpen(group, open);
+  localStorage.setItem(LS_OPEN, open ? '1' : '0');
 }
 
 /**
@@ -107,14 +115,16 @@ export function initTitleSearch(onChange) {
     timer = setTimeout(() => onChange(query), 120);
   }
 
+  const savedOpen = localStorage.getItem(LS_OPEN) === '1';
   toggles().forEach(group => {
     const { btn, box } = group;
     const input = box.querySelector('.title-search-input');
     if (!input) return;
+    setOpen(group, savedOpen);
     // 閉じるときは絞り込みも解除する
     btn.addEventListener('click', () => {
       const open = box.hidden;
-      setOpen(group, open);
+      toggleByUser(group, open);
       if (open) input.focus();
       else update('');
     });
@@ -136,7 +146,7 @@ export function initTitleSearch(onChange) {
         update('');
       } else {
         const group = toggles().find(g => g.box.contains(input));
-        if (group) setOpen(group, false);
+        if (group) toggleByUser(group, false);
       }
     });
     if (clear) {
