@@ -34,6 +34,7 @@
 | `public/js/channel.js` | 48 | APIキー・RSS Only 取得、`channelKeyFromInput` | 共通 |
 | `public/js/rating.js` | 195 | Glicko-2・投票ペア管理 | 共通 |
 | `public/js/video-sort.js` | 35 | `pickDominantCategory` / `sortVideos`（PC・モバイル共通のカテゴリ選択とソート） | 共通 |
+| `public/js/reactions-api.js` | 50 | ピン API（`fetchMyPins` `fetchPinSeeds` `postPin`）とセッション ID | 共通 |
 | `public/js/format.js` | 96 | 数値/時間/概要欄フォーマット | 共通 |
 | `public/js/reactions-utils.js` | 229 | ReactionPin の KDE・クラスタ・ピン DOM 生成 | 共通 |
 | `public/js/i18n.js` / `lang.js` | 586 / 231 | 翻訳（`t` / `applyLang` は ES module として import する） | 共通（`lang.js` は PC 専用） |
@@ -84,7 +85,7 @@
 | 6 | チャンネル追加（入力解析 → POST → channels 更新 → 初回 import） | `channel-add.js` | `addChannel` | PC 抽出済み。Mobile 共通化は Phase 2 |
 | 7 | `applyTheme` | `theme.js` | `theme.js` | **共通化済み** |
 | 8 | ReactionPin 共通（KDE・クラスタ・パレット・ピン DOM） | `reactionsComputeKde` 等 | `mRsComputeKde` 等 | 既に `reactions-utils.js` があるので薄いラッパーを削除 |
-| 9 | `loadMyPins` / `loadReactionSeeds` / `postReaction` | `reactions-view.js` | reaction.js 46 | API 呼び出しは `reactions-api.js` へ |
+| 9 | `loadMyPins` / `loadReactionSeeds` / `postReaction` | `reactions-view.js` | reaction.js | **API 呼び出しは `reactions-api.js` に共通化済み**（状態反映は各画面側） |
 | 10 | 削除確認ポップアップ | `_showChDelPopup` | `_mShowDelPopup` | UI 差異あり。共通化しない（規約だけ揃える） |
 
 **あえて共通化しないもの**: D&D 実装（PC マウス / Mobile タッチで挙動が別物）、サイドバー vs チャンネルパネルの DOM 構築、ランキング depth 表示。

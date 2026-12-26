@@ -3,6 +3,7 @@
 import { t } from './i18n.js';
 import { PIN_PALETTES, PIN_DROP_HEIGHT, PIN_DROP_SPEED, PIN_FADE_IN_FRAC, pinColorFromDensity, pinComputeKde, pinBuildPlaced, pinMakeElement, pinFillDummy } from './reactions-utils.js';
 import { rs } from './reactions-state.js';
+import { fetchMyPins, fetchPinSeeds, postPin } from './reactions-api.js';
 import { state } from './state.js';
 import { currentView, showView } from './router.js';
 import { getDepthGalleryScroll } from './depth-gallery.js';
@@ -29,23 +30,17 @@ function reactionsComputeKde(pins) {
 export function reactionsClamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
 export async function loadMyPins() {
-  try {
-    const resp = await fetch('/api/pins/my?session=' + encodeURIComponent(rs.sessionId));
-    if (!resp.ok) return;
-    const data = await resp.json();
-    (data.pins || []).forEach(function(p) {
-      if (!rs.myPins[p.video_id]) {
-        rs.myPins[p.video_id] = { x: p.x, y: p.y };
-      }
-    });
-  } catch {}
+  (await fetchMyPins()).forEach(function(p) {
+    if (!rs.myPins[p.video_id]) {
+      rs.myPins[p.video_id] = { x: p.x, y: p.y };
+    }
+  });
 }
 
 async function loadReactionSeeds(videoId) {
+  const data = await fetchPinSeeds(videoId);
+  if (!data) return [];
   try {
-    const resp = await fetch('/api/pins/' + videoId + '/seeds?session=' + encodeURIComponent(rs.sessionId));
-    if (!resp.ok) return [];
-    const data = await resp.json();
     rs.pins = data.pins  || [];
     // 本物のピンが 2 件以上、またはトグル OFF ならダミー補完しない
     const _realTotal = rs.pins.length + (data.my_pin ? 1 : 0);
@@ -59,14 +54,8 @@ async function loadReactionSeeds(videoId) {
   } catch { return []; }
 }
 
-export async function postReaction(videoId, x, y) {
-  try {
-    await fetch('/api/pins', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ video_id: videoId, session_id: rs.sessionId, x, y }),
-    });
-  } catch { /* サイレント失敗 */ }
+export function postReaction(videoId, x, y) {
+  return postPin(videoId, x, y);
 }
 
 // ヒートマップ用 offscreen canvas（ピン度数取得に常時使用）

@@ -7,6 +7,7 @@ function _mRsPlaceholderHtml(text) {
 }
 import { sortVideos } from '../../js/video-sort.js';
 import { t } from '../../js/i18n.js';
+import { fetchMyPins, fetchPinSeeds, postPin } from '../../js/reactions-api.js';
 import { PIN_PALETTES, PIN_DROP_HEIGHT, PIN_DROP_SPEED, PIN_FADE_IN_FRAC, pinColorFromDensity, pinComputeKde, pinBuildPlaced, pinMakeElement, pinFillDummy } from '../../js/reactions-utils.js';
 import { state } from '../../js/state.js';
 import { filteredVideos } from '../../js/storage.js';
@@ -17,19 +18,6 @@ import { _M_SVG_EYE, _M_SVG_CLK, _M_SVG_PIN, _M_SVG_FULLSCREEN, _M_SVG_FULLSCREE
 // switchTab コールバック（app.js からの循環依存を避ける）
 let _switchTab = null;
 export function initReaction(fn) { _switchTab = fn; }
-
-const _mRsSessionId = (function() {
-  const k = 'thumb-session-id';
-  let s = localStorage.getItem(k);
-  if (!s) {
-    s = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-      const r = Math.random() * 16 | 0;
-      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
-    });
-    localStorage.setItem(k, s);
-  }
-  return s;
-})();
 
 let _mRsCurrentVideoId = null;
 let _mRsLoadedVideoId  = null; // mRsOpenMode が実際に初期化した動画 ID
@@ -46,16 +34,11 @@ let _mRsMyPinAnimRaf   = 0;
 
 // 自分のピン一括取得（loadMyPins と同等）
 async function loadMyPins() {
-  try {
-    const resp = await fetch('/api/pins/my?session=' + encodeURIComponent(_mRsSessionId));
-    if (!resp.ok) return;
-    const data = await resp.json();
-    (data.pins || []).forEach(p => {
-      if (!_mRsMyPins[p.video_id]) {
-        _mRsMyPins[p.video_id] = { x: p.x, y: p.y };
-      }
-    });
-  } catch {}
+  (await fetchMyPins()).forEach(p => {
+    if (!_mRsMyPins[p.video_id]) {
+      _mRsMyPins[p.video_id] = { x: p.x, y: p.y };
+    }
+  });
 }
 
 // ピンドラッグ状態
@@ -402,9 +385,8 @@ async function mRsOpenMode(videoId) {
   }
   // seeds ロード後にピン・ヒートマップを開始
   try {
-    const resp = await fetch('/api/pins/' + videoId + '/seeds?session=' + encodeURIComponent(_mRsSessionId));
-    if (resp.ok) {
-      const data = await resp.json();
+    const data = await fetchPinSeeds(videoId);
+    if (data) {
       _mRsPins = data.pins || [];
       // 本物のピンが 2 件以上あればダミー補完しない
       const _realTotal = _mRsPins.length + (data.my_pin ? 1 : 0);
@@ -959,11 +941,7 @@ export function initReactionUI() {
         const isNewPin = !_mRsMyPins[_mRsCurrentVideoId];
         _mRsMyPins[_mRsCurrentVideoId] = { x, y };
         mRsShowMyPin(x, y, false);
-        fetch('/api/pins', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ video_id: _mRsCurrentVideoId, session_id: _mRsSessionId, x, y }),
-        }).catch(() => {});
+        postPin(_mRsCurrentVideoId, x, y);
         if (isNewPin) mRsRenderPlaylist();
       }
       imgWrap.addEventListener('pointerdown', e => {

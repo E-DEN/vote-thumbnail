@@ -1,4 +1,5 @@
 import { LS_HEATMAP_VISIBLE } from './state.js';
+import { getSessionId } from './reactions-api.js';
 
 export const LS_MAX_PINS = 'thumb-max-pins';
 export const LS_PINS_VISIBLE = 'thumb-pins-visible';
@@ -8,21 +9,9 @@ export const LS_RS_PIN_OPACITY = 'thumb-rs-pin-opacity';
 // スナップ値: 1=自分ピンのみ表示
 export const PIN_SNAPS = [0, 1, 5, 10, 15, 20, 25, 30];
 
-function createSessionId() {
-  let id = localStorage.getItem('thumb-session-id');
-  if (!id) {
-    id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-      const r = Math.random() * 16 | 0;
-      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
-    });
-    localStorage.setItem('thumb-session-id', id);
-  }
-  return id;
-}
-
 // リアクション画面の共有状態 (reactions-view / reactions-transport / app で参照)
 export const rs = {
-  sessionId: createSessionId(),
+  sessionId: getSessionId(),
   currentVideoId: null,
   active: false,                 // 投下ストリーム制御フラグ
   pinsVisible: localStorage.getItem(LS_PINS_VISIBLE) !== '0',
