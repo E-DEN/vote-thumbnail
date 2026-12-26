@@ -1,13 +1,16 @@
 # VT コードベース地図（リファクタリング用）
 
-> Agent 向け: `public/js/app.js`（約 960 行）を全読みせず、まずこのファイルで位置を特定し、必要な範囲だけ `read_file` すること。
+> Agent 向け: `public/js/app.js`（約 390 行）を全読みせず、まずこのファイルで位置を特定し、必要な範囲だけ `read_file` すること。
 > 行番号は 2026-12-27 時点。抽出が進むごとに更新する。
 
 ## ファイル一覧
 
 | パス | 行数 | 役割 | 状態 |
 | --- | --- | --- | --- |
-| `public/js/app.js` | 960 | PC 初期化・チャンネル選択・各ビューの配線 | 分割継続（`init()` が最大） |
+| `public/js/app.js` | 386 | PC 起動・チャンネル選択・各モジュールの配線 | `init()` 分割済み |
+| `public/js/view-controls.js` | 186 | 一覧 / ランキング / 再生リストのソート・表示モード切替 | PC 専用 |
+| `public/js/navigation.js` | 165 | hashchange・戻る進む・共有リンク検出・URL からの状態復元・ロゴ/チャンネルヘッダークリック | PC 専用 |
+| `public/js/reactions-controls.js` | 185 | ピン数・ダミー・透過度・表示トグル・配色・クリックでピン配置 | PC 専用 |
 | `public/js/reactions-state.js` | 53 | リアクション画面の共有状態 `rs` と LS キー | PC 専用 |
 | `public/js/reactions-view.js` | 500 | ピン描画・ヒートマップ・自分ピン・再生リスト・`openModalReactions` | PC 専用 |
 | `public/js/reactions-transport.js` | 904 | 再生トランスポート・ピン数(音量)・シアター・全画面 | PC 専用 |
@@ -25,7 +28,7 @@
 | `public/js/sidebar-drag.js` | 583 | PC サイドバー D&D | Phase 1 抽出済み |
 | `public/js/sidebar.js` | 1,060 | PC サイドバー描画・操作 | Phase 1 抽出済み |
 | `public/js/video-meta.js` | 88 | PC メタHTML・レート順位マップ・概要欄 | Phase 1 抽出済み |
-| `public/js/channel-add.js` | 232 | PC チャンネル追加・ウェルカムフォーム・URLデコードペースト | Phase 1 抽出済み |
+| `public/js/channel-add.js` | 302 | PC チャンネル追加・ウェルカムフォーム・URLデコードペースト・コンパクト追加ポップオーバー | Phase 1 抽出済み |
 | `public/js/state.js` | 49 | LS キー・`state` オブジェクト・カラーパレット | 共通 |
 | `public/js/storage.js` | 70 | channels/videos の LS 保存、API→フロント変換、`filteredVideos` | 共通 |
 | `public/js/channel.js` | 48 | APIキー・RSS Only 取得、`channelKeyFromInput` | 共通 |
@@ -45,13 +48,13 @@
 
 | 行 | セクション | 主な関数 | 備考 |
 | --- | --- | --- | --- |
-| 1–68 | import | | リアクション関連は `reactions-*.js` から import |
-| 72–119 | 投票適用 / 動画再取得 | `applyVote` `_reloadVideosKeepScroll` `_pollRefresh` `loadRating` | 一覧・ランキング表示中の自動更新はスクロール位置を維持する |
-| 125–186 | チャンネル選択 | `selectChannel`（`_channelSelectionId` で連続切替の競合を防ぐ） | `app.js` に残す（コア） |
-| 188–238 | 各モジュールの `configureXxx` | `configureListView` `configureRankingView` `configureVoteView` `configureRouter` `configureSidebar` `configureShare` `configureChannelAdd` `configureTheme` | 循環参照を避けるための注入 |
-| 240–877 | `init()` 本体（約 640 行） | イベント配線の塊 | 各モジュールの `initXxx()` に分配していく |
-| 878–957 | チャンネル追加 / 設定 / タブ / カテゴリ / チュートリアル | `initChannelAdd` `initSettings` | |
-| 958–960 | 起動 | `initSidebarResize()` `initReactionsTransport()` `init()` | |
+| 1–70 | import | | |
+| 72–110 | 投票適用 / 動画再取得 | `applyVote` `_reloadVideosKeepScroll` `_pollRefresh` `loadRating` | 一覧・ランキング表示中の自動更新はスクロール位置を維持する |
+| 117–178 | チャンネル選択 | `selectChannel`（`_channelSelectionId` で連続切替の競合を防ぐ） | `app.js` に残す（コア） |
+| 180–229 | 各モジュールの `configureXxx` | `configureListView` `configureRankingView` `configureVoteView` `configureRouter` `configureSidebar` `configureShare` `configureChannelAdd` `configureTheme` | 循環参照を避けるための注入 |
+| 231–302 | `init()` | `initViewControls` `initSidebarUi` `initCompactAdd` `initNavigation` `initReactionsControls` と、テーマ/言語適用・F2 リネーム・`langchange` 再描画・自動更新タイマー | 初期化順に注意（`rs` 状態 → 描画 → ナビゲーション） |
+| 304–383 | チャンネル追加 / 設定 / タブ / カテゴリ / チュートリアル | `initChannelAdd` `initSettings` | |
+| 384–386 | 起動 | `initSidebarResize()` `initReactionsTransport()` `init()` | |
 
 ## `public/mobile/js/app.js` セクション別マップ
 
@@ -107,7 +110,7 @@
 ## 作業時の注意
 
 - リアクション画面の可変状態は `reactions-state.js` の `rs` に集約している（`rs.pinsVisible` `rs.maxPins` など）。`reactions-view.js` と `reactions-transport.js` は `rs` 経由で状態を共有し、Transport は `rs.startPlayback` などのフックを登録する。新しい可変状態はモジュール変数ではなく `rs` に追加する。
-- `init()`（240–877）は DOM イベント配線の塊。モジュール抽出時は該当部分を `initXxx()` としてモジュール側に移し、`init()` から呼ぶ。
+- `init()` は各 `initXxx()` を呼ぶだけの薄い関数にしておく。新しいイベント配線は該当モジュールの `initXxx()` に足し、`init()` を太らせない。
 - `lucide.createIcons()` に `nodes` オプションは存在しない（`root` が正）。DOM 未追加の要素には必ず `createIcons({ root: el })` を使う。既定の `document` 走査では切り離し要素のアイコンが変換されず、サイドバー末尾のアクションボタンが空になる。
 - 新規ファイルは **UTF-8 BOM なし・CRLF・末尾改行あり**。エディタのファイル作成ツールは BOM を付けることがあるので、コミット前に先頭バイトと末尾を確認する。
 - `window` への公開や `typeof xxx === 'function'` によるグローバル参照は使わない。モジュール間は `import` か `configureXxx` / コールバック引数で受け渡す（ESLint の `no-undef` で暗黙のグローバル参照を検出する）。ライブラリ（`lucide` `anime`）だけは CDN / classic script のグローバル。
