@@ -15,6 +15,7 @@ import { loadMyPins, mRsOpenMode, openVideoInReaction, renderReaction, mRsSaveCa
 import { sidebarOrder, replaceSidebarOrder, loadSidebarOrder, saveSidebarOrder, syncSidebarOrder } from '../../js/sidebar-order.js';
 import { buildMobileHash as buildHash, parseMobileHash as parseHash } from '../../js/router.js';
 import { currentTheme, configureTheme, applyTheme } from '../../js/theme.js';
+import { saveTabScroll, applyDocScroll, restoreTabScroll } from './doc-scroll.js';
 
 const LS_LIST_SORT_DIR = 'thumb-sort-dir';
 const LS_VOTE_SHOW_TITLE = 'thumb-vote-show-title';
@@ -1518,6 +1519,7 @@ const CAT_TABS = new Set(['list', 'vote', 'ranking', 'reaction']);
 
 function switchTab(tab) {
   if (tab === currentTab) return;
+  saveTabScroll(currentTab);
   currentTab = tab;
 
   // ボトムナビのアクティブ状態を更新
@@ -1551,9 +1553,11 @@ function switchTab(tab) {
   }
 
   renderCurrentTab();
+  restoreTabScroll(tab);
 }
 
 function renderCurrentTab() {
+  applyDocScroll(currentTab);
   if (currentTab === 'list')     renderList();
   else if (currentTab === 'vote')    renderVote();
   else if (currentTab === 'ranking') renderRanking();

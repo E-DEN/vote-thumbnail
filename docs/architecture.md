@@ -45,6 +45,7 @@
 | `public/mobile/js/reaction.js` | 1,320 | モバイル ReactionPin タブ | |
 | `public/mobile/js/ui-helpers.js` | 31 | SVG 定数・メタ構築 | |
 | `public/mobile/js/shared-state.js` | 5 | `_suppressHistory` | |
+| `public/mobile/js/doc-scroll.js` | 34 | 全タブで本体をスクロール可能にし、ブラウザのツールバーを畳めるようにする（投票は画面固定のまま） | |
 | `public/_worker.js` | 975 | Pages Worker（`ROUTES` 表 + ルート別ハンドラ） | 別レイヤ |
 
 ## `public/js/app.js` セクション別マップ

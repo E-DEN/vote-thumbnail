@@ -335,7 +335,7 @@ async function mRsOpenMode(videoId) {
       el.classList.toggle('selected', match);
       if (match) selectedEl = el;
     });
-    if (selectedEl) requestAnimationFrame(() => selectedEl.scrollIntoView({ block: 'nearest' }));
+    if (selectedEl) requestAnimationFrame(() => _mRsRevealItem(selectedEl));
   }
 
   // history エントリの vid を最新化（タブ切替直後は vid=null のまま残るため、戻る時に正しく復元できるようにする）
@@ -814,6 +814,16 @@ function _mRsPlaylistAppendPage(listEl) {
   }
 }
 
+// 再生リストは本体スクロール。固定表示の操作パネルと下部ナビに隠れない位置まで寄せる
+function _mRsRevealItem(el) {
+  const top = document.getElementById('mRsToolbar').getBoundingClientRect().bottom;
+  const bottom = document.getElementById('mBottomNav').getBoundingClientRect().top;
+  const r = el.getBoundingClientRect();
+  if (!r.height) return;
+  if (r.top < top) window.scrollBy(0, r.top - top);
+  else if (r.bottom > bottom) window.scrollBy(0, r.bottom - bottom);
+}
+
 function mRsRenderPlaylist(prebuiltPool) {
   const listEl = document.getElementById('mRsPlaylist');
   if (!listEl) return;
@@ -832,9 +842,6 @@ function mRsRenderPlaylist(prebuiltPool) {
     return;
   }
 
-  // スクロールコンテナを取得（親の .m-rs-scroll-body）
-  const scrollEl = listEl.closest('.m-rs-scroll-body') || listEl.parentElement;
-
   _mRsPlaylistObs = new IntersectionObserver(entries => {
     entries.forEach(entry => {
       if (entry.isIntersecting) {
@@ -842,14 +849,14 @@ function mRsRenderPlaylist(prebuiltPool) {
         _mRsPlaylistAppendPage(listEl);
       }
     });
-  }, { root: scrollEl, rootMargin: '120px' });
+  }, { rootMargin: '120px' });
 
   _mRsPlaylistAppendPage(listEl);
 
   // 選択中アイテムをスクロール位置に調整
   requestAnimationFrame(() => {
     const selected = listEl.querySelector('.m-rs-playlist-item.selected');
-    if (selected) selected.scrollIntoView({ block: 'nearest' });
+    if (selected) _mRsRevealItem(selected);
   });
 }
 

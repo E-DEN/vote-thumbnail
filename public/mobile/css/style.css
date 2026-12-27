@@ -31,6 +31,7 @@
 }
 
 /* リセット */
+:root { --m-nav-h: calc(56px + min(env(safe-area-inset-bottom, 0px), 8px)); }
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 button {
   -webkit-tap-highlight-color: transparent;
@@ -164,7 +165,7 @@ html, body {
 .m-content {
   position: fixed;
   top: calc(46px + env(safe-area-inset-top));
-  bottom: calc(56px + env(safe-area-inset-bottom));
+  bottom: var(--m-nav-h);
   left: 0;
   right: 0;
   overflow: hidden;
@@ -173,6 +174,74 @@ html, body {
 body:has(.m-bottom-nav[hidden]) .m-content {
   bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* =====================
+   本体スクロール
+   ブラウザの URL バーや下部ツールバーをスクロールで畳めるようにする。
+   js/doc-scroll.js が html に m-doc-scroll (一覧・ランキング・ここ好き) か m-doc-fixed (投票) を付ける。
+   どちらも本体を常にスクロール可能に保つ (overflow: hidden に切り替えると空欄が出る)
+===================== */
+html.m-doc-scroll,
+html.m-doc-scroll body,
+html.m-doc-fixed,
+html.m-doc-fixed body {
+  height: auto;
+  overflow: visible;
+}
+html.m-doc-scroll body { min-height: calc(100lvh + 1px); } /* 中身が短くてもスクロール可能に保つ */
+/* 固定画面は見た目を変えず、本体にだけスクロール余白を持たせる */
+html.m-doc-fixed body { min-height: calc(100lvh + 200px); }
+html.m-doc-scroll .m-content {
+  position: static;
+  overflow-x: clip;
+  overflow-y: visible;
+  padding-top: calc(46px + env(safe-area-inset-top));
+  padding-bottom: var(--m-nav-h);
+}
+html.m-doc-scroll body:has(.m-bottom-nav[hidden]) .m-content {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+html.m-doc-scroll .m-screen,
+html.m-doc-scroll #mScreenList {
+  position: static;
+  overflow: visible;
+}
+html.m-doc-scroll .m-list-area {
+  height: auto;
+  overflow: visible;
+}
+html.m-doc-scroll .m-list-scroll-body { overflow: visible; }
+html.m-doc-scroll .m-list-sort-bar {
+  position: sticky;
+  top: calc(46px + env(safe-area-inset-top));
+}
+/* ここ好き: サムネと操作パネルを上に固定し、再生リストはページと一緒にスクロール */
+html.m-doc-scroll #mScreenReaction.active { container-type: inline-size; }
+html.m-doc-scroll #mScreenReaction.active,
+html.m-doc-scroll .m-rs-list-area,
+html.m-doc-scroll .m-rs-scroll-body {
+  flex: none;
+  overflow: visible;
+}
+html.m-doc-scroll .m-rs-img-wrap {
+  position: sticky;
+  top: calc(46px + env(safe-area-inset-top));
+  z-index: 3;
+}
+html.m-doc-scroll .m-rs-panel {
+  position: sticky;
+  top: calc(46px + env(safe-area-inset-top) + 100cqw * 9 / 16);
+  z-index: 2;
+}
+/* オーバーレイ上のドラッグで背面がスクロールしないようにする */
+.m-ch-overlay,
+.m-settings-backdrop,
+.m-folder-overlay,
+.m-share-import-overlay,
+.m-desc-wrap { touch-action: none; }
+.m-ch-list,
+.m-settings-body,
+.m-desc-body { overscroll-behavior: contain; }
 
 /* =====================
    タブ画面
@@ -547,14 +616,14 @@ body:has(.m-bottom-nav[hidden]) .m-content {
   bottom: 0;
   left: 0;
   right: 0;
-  height: calc(56px + env(safe-area-inset-bottom));
-  padding-bottom: env(safe-area-inset-bottom);
-  background: var(--surface);
-  border-top: 1px solid var(--border);
+  /* ホームバー余白は少しだけ足し、アイコンは全体の中央に置く */
+  height: var(--m-nav-h);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   z-index: 300;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  box-shadow: 0 -2px 12px var(--shadow);
 }
 .m-nav-btn {
   display: flex;
@@ -570,6 +639,10 @@ body:has(.m-bottom-nav[hidden]) .m-content {
   -webkit-tap-highlight-color: transparent;
 }
 .m-nav-btn.active { color: var(--accent); }
+/* 文字入力中はキーボードに押し上げられて画面中央に浮くので、下部ナビを隠す */
+html:has(input:not([type="range"], [type="checkbox"], [type="radio"]):focus, textarea:focus) .m-bottom-nav {
+  display: none;
+}
 .m-nav-btn i, .m-nav-btn svg { width: 20px; height: 20px; }
 
 /* =====================
@@ -599,8 +672,9 @@ body:has(.m-bottom-nav[hidden]) .m-content {
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 .m-list-grid {
   display: grid;
@@ -1079,8 +1153,9 @@ body:has(.m-bottom-nav[hidden]) .m-content {
 .m-rs-panel {
   display: flex;
   flex-direction: column;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   flex-shrink: 0;
 }
 .m-rs-info {
@@ -1088,6 +1163,7 @@ body:has(.m-bottom-nav[hidden]) .m-content {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  background: var(--surface); /* タイトル部分は透過させない */
 }
 .m-rs-video-title {
   font-size: 12px;
@@ -1141,10 +1217,9 @@ body:has(.m-bottom-nav[hidden]) .m-content {
 .m-rs-mode-btn {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 9px;
+  gap: 2px;
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 12px;
   background: transparent;
   color: var(--text-muted);
   font-size: 11px;
@@ -1156,8 +1231,7 @@ body:has(.m-bottom-nav[hidden]) .m-content {
 }
 .m-rs-mode-btn svg { flex-shrink: 0; }
 .m-rs-mode-btn.active {
-  background: var(--accent);
-  color: #fff;
+  color: var(--accent);
   border-color: var(--accent);
 }
 /* 設定ボタン */
@@ -1180,8 +1254,7 @@ body:has(.m-bottom-nav[hidden]) .m-content {
 .m-rs-settings-btn:active { background: var(--surface2); }
 
 .m-rs-sort-chip {
-  padding: 3px 10px;
-  border-radius: 10px;
+  padding: 0 10px;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
@@ -1191,6 +1264,12 @@ body:has(.m-bottom-nav[hidden]) .m-content {
   white-space: nowrap;
   flex-shrink: 0;
   transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+/* 並び替えチップとモードボタンは同じ形 (端末のフォント高さで差が出ないよう高さを固定) */
+.m-rs-mode-btn,
+.m-rs-sort-chip {
+  height: 22px;
+  border-radius: 999px;
 }
 .m-rs-sort-chip.active { color: var(--accent); border-color: var(--accent); }
 .m-rs-sort-chip:active { background: var(--surface2); }
@@ -1615,7 +1694,7 @@ body:has(.m-bottom-nav[hidden]) .m-content {
 ===================== */
 .m-toast-container {
   position: fixed;
-  bottom: calc(70px + env(safe-area-inset-bottom));
+  bottom: calc(var(--m-nav-h) + 14px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 630;
@@ -1672,6 +1751,8 @@ body:has(.m-bottom-nav[hidden]) .m-content {
 /* =====================
    スクロールバー
 ===================== */
+/* ページ本体のバーは固定のヘッダー等まで伸びるので、全画面で表示しない */
+html { scrollbar-width: none; }
 .m-screen::-webkit-scrollbar { width: 4px; }
 .m-screen::-webkit-scrollbar-track { background: transparent; }
 .m-screen::-webkit-scrollbar-thumb {
@@ -2738,8 +2819,9 @@ body:has(.m-bottom-nav[hidden]) .m-content {
   height: 34px;
   box-sizing: border-box;
   padding: 0 32px 0 12px;
-  background: var(--surface2);
-  border: 1px solid var(--border);
+  /* 後ろのぼかしは親バー側で掛かるため、薄い色味だけ重ねて透けさせる */
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  border: none;
   border-radius: 8px;
   color: var(--text);
   font-family: inherit;
