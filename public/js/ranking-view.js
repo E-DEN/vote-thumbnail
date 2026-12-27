@@ -53,11 +53,13 @@ function renderRankingItems(sorted, from, to) {
     const _viewDate = [views, date].filter(Boolean).join(' · ');
     const metaHtml = _buildVideoMeta(v) + _buildPinDot(v);
     const item = document.createElement('div');
-    item.className = 'rank-item';
+    item.className = `rank-item${idx < 3 ? ` rank-${idx + 1}` : ''}`;
     item.innerHTML = `
+      <div class="rank-num-col">
+        <div class="rank-num">${idx + 1}</div>
+      </div>
       <div class="rank-thumb-wrap">
         <img src="${v.thumb}" alt="" loading="lazy" onerror="this.src='https://i.ytimg.com/vi/${v.id}/hqdefault.jpg'">
-        <div class="rank-badge${idx < 3 ? ` top-${idx + 1}` : ''}">${idx + 1}</div>
       </div>
       <div class="rank-meta">
         <div class="rank-title">${v.title}</div>

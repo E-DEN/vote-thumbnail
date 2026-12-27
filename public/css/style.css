@@ -1745,9 +1745,36 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 4px;
+  overflow: hidden;
   transition: background 0.15s;
 }
 .rank-item:hover { background: var(--surface2); }
+.rank-num-col {
+  width: 56px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface2);
+}
+.rank-num {
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--text-muted);
+  line-height: 1;
+  letter-spacing: -1px;
+  font-variant-numeric: tabular-nums;
+}
+.rank-item.rank-1 { border-left: 3px solid #c9a800; --rank-glow: rgba(255, 205, 0, 0.45); }
+.rank-item.rank-2 { border-left: 3px solid #888; --rank-glow: rgba(215, 225, 235, 0.35); }
+.rank-item.rank-3 { border-left: 3px solid #a0603a; --rank-glow: rgba(220, 130, 65, 0.45); }
+.rank-item.rank-1 .rank-num { color: #c9a800; font-size: 26px; }
+.rank-item.rank-2 .rank-num { color: #888; font-size: 26px; }
+.rank-item.rank-3 .rank-num { color: #a0603a; font-size: 26px; }
+/* 1-3位: 左の線と数字をほんのり光らせる */
+.rank-item:is(.rank-1, .rank-2, .rank-3) { box-shadow: -2px 0 6px -1px var(--rank-glow); }
+.rank-item:is(.rank-1, .rank-2, .rank-3) .rank-num-col { box-shadow: inset 8px 0 8px -6px var(--rank-glow); }
+.rank-item:is(.rank-1, .rank-2, .rank-3) .rank-num { text-shadow: 0 0 8px var(--rank-glow); }
 .rank-thumb-wrap {
   position: relative;
   flex-shrink: 0;
@@ -1762,32 +1789,7 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
   display: block;
   object-fit: cover;
   background: var(--surface2);
-  border-radius: 3px 0 0 3px;
 }
-
-/* 順位バッジ (モバイル版と同じ見た目)。1-3位はほんのり光らせる */
-.rank-badge {
-  position: absolute;
-  top: 0;
-  left: 0;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.45);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  color: #111;
-  font-size: 13px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  border-radius: 3px 0 5px 0;
-}
-.rank-badge.top-1 { background: rgba(255, 215, 0, 0.45); color: #5a3800; box-shadow: 0 0 5px rgba(255, 215, 0, 0.35); }
-.rank-badge.top-2 { background: rgba(192, 192, 192, 0.45); color: #333; box-shadow: 0 0 5px rgba(225, 232, 240, 0.3); }
-.rank-badge.top-3 { background: rgba(205, 127, 50, 0.45); color: #fff; box-shadow: 0 0 5px rgba(230, 140, 60, 0.35); }
 
 .rank-meta {
   flex: 1;
@@ -2380,11 +2382,14 @@ body.sidebar-resizing { cursor: ew-resize; user-select: none; }
 
   /* ランキング: 縦積み */
   .rank-item { flex-direction: column; }
+  .rank-num-col {
+    width: 100%;
+    padding: 6px 0;
+  }
   .rank-thumb-wrap {
     width: 100%;
     align-self: stretch;
   }
-  .rank-thumb-wrap img { border-radius: 3px 3px 0 0; }
   .rank-meta {
     align-self: stretch;
     padding: 8px 10px;
