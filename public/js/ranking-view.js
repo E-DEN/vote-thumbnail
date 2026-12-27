@@ -1,16 +1,14 @@
 import { t } from './i18n.js';
-import { state } from './state.js';
+import { state, RANK_MAX } from './state.js';
 import { filteredVideos, loadVideosForChannel } from './storage.js';
 import { formatViews, formatRelTime } from './format.js';
-import { getRating, getRd, getWins, getBattles } from './rating.js';
+import { getRating, getWins, getBattles } from './rating.js';
 import { initDepthGallery, destroyDepthGallery, setDepthLabelMode } from './depth-gallery.js';
 
 // --- ランキング状態 ---
 let _rankMode = localStorage.getItem('thumb-rank-mode') || 'list'; // 'list' | 'depth'
 let _depthScrollSaved = 0;
 const _rankDepthOrder = localStorage.getItem('thumb-rank-depth-order') || 'desc';
-
-const RANK_MAX = 30;
 
 let _buildVideoMeta;
 let _buildPinDot;
@@ -42,31 +40,24 @@ export function setDepthScrollSaved(scroll) {
   _depthScrollSaved = scroll;
 }
 
-function renderRankingItems(sorted, maxRating, minRating, range, from, to) {
+function renderRankingItems(sorted, from, to) {
   const list = document.getElementById('rankList');
   sorted.slice(from, to).forEach((v, i) => {
     const idx = from + i;
-    const rating = getRating(v.id);
-    const rd     = getRd(v.id);
     const wins = getWins(v.id);
     const battles = getBattles(v.id);
     const wr = battles > 0 ? Math.round(wins / battles * 100) : 0;
-    const barPct = Math.round((rating - minRating) / range * 100);
-    const _lowRd = rd > 150;
     const _videoUrl = v.url ?? `https://www.youtube.com/watch?v=${v.id}`;
-    const rankNum = idx < 3 ? idx + 1 : idx + 1;
     const views = v.viewCount ? formatViews(v.viewCount) : '';
     const date  = v.publishedAt ? formatRelTime(v.publishedAt) : '';
     const _viewDate = [views, date].filter(Boolean).join(' · ');
     const metaHtml = _buildVideoMeta(v) + _buildPinDot(v);
     const item = document.createElement('div');
-    item.className = `rank-item${idx < 3 ? ` rank-${idx+1}` : ''}`;
+    item.className = 'rank-item';
     item.innerHTML = `
-      <div class="rank-num-col">
-        <div class="rank-num">${rankNum}</div>
-      </div>
       <div class="rank-thumb-wrap">
-        <img src="${v.thumb}" alt="" loading="lazy" class="${rd > 200 ? 'rd-high' : rd > 100 ? 'rd-mid' : 'rd-low'}" onerror="this.src='https://i.ytimg.com/vi/${v.id}/hqdefault.jpg'">
+        <img src="${v.thumb}" alt="" loading="lazy" onerror="this.src='https://i.ytimg.com/vi/${v.id}/hqdefault.jpg'">
+        <div class="rank-badge${idx < 3 ? ` top-${idx + 1}` : ''}">${idx + 1}</div>
       </div>
       <div class="rank-meta">
         <div class="rank-title">${v.title}</div>
@@ -74,7 +65,6 @@ function renderRankingItems(sorted, maxRating, minRating, range, from, to) {
           <span>${t('rank-wins-fmt', { w: wins, b: battles })}${battles > 0 ? t('rank-winrate-fmt', { r: wr }) : ''}</span>
         </div>
         ${metaHtml ? `<div class="rank-stats gallery-meta rank-meta-gallery">${metaHtml}</div>` : ''}
-        <div class="rank-bar-bg"><div class="rank-bar-fill" style="width:${barPct}%"></div></div>
       </div>
     `;
     item.style.cursor = 'pointer';
@@ -100,9 +90,6 @@ export function renderRanking() {
   _rebuildRatingRankMap();
   const pool = filteredVideos();
   const sorted = [...pool].sort((a, b) => getRating(b.id) - getRating(a.id));
-  const maxRating = sorted.length ? getRating(sorted[0].id) : 1500;
-  const minRating = sorted.length ? getRating(sorted[sorted.length - 1].id) : 1500;
-  const range = maxRating - minRating || 1;
 
   const list = document.getElementById('rankList');
   list.innerHTML = '';
@@ -115,7 +102,7 @@ export function renderRanking() {
   }
   if (_rankHeader) _rankHeader.style.display = '';
 
-  renderRankingItems(sorted, maxRating, minRating, range, 0, Math.min(RANK_MAX, sorted.length));
+  renderRankingItems(sorted, 0, Math.min(RANK_MAX, sorted.length));
 }
 
 // ランキング画面のデプスギャラリーモード

@@ -13,6 +13,7 @@ export const LS_SIDEBAR_ORDER  = 'thumb-sidebar-order';
 export const LS_API_KEY        = 'yt-api-key';
 export const LS_RSS_ONLY       = 'yt-rss-only';
 export const LS_HEATMAP_VISIBLE = 'thumb-heatmap-visible';
+export const RANK_MAX = 30; // ランキングに表示する上位件数 (PC・モバイル共通)
 
 // --- 共有状態オブジェクト ---
 // ES module はシングルトン保証あり。全モジュールが同一オブジェクトを参照する。

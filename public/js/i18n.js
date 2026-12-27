@@ -93,6 +93,8 @@ registerLang('ja', '日本語', {
   'sidebar-search-add': '追加',
   'view-gallery-title': 'ギャラリー',
   'view-grid-title': 'グリッド',
+  'view-list-title': 'リスト',
+  'view-depth-title': 'デプス',
   // モバイル専用
   'm-ch-panel-title': 'チャンネル',
   'm-ch-select': 'チャンネルを選択',
@@ -139,7 +141,7 @@ registerLang('ja', '日本語', {
   'vote-pace-blazing': '猛速',
   // ランキング
   'rank-desc': 'レーティング（勝率ベース）の高い順に並んでいます。',
-  'rank-rd-note': 'サムネが薄い場合、対戦数が少なくレーティングの信頼度が低いことを示します。',
+  'list-desc': 'サムネイル一覧です、クリックで「ここ好き」が開きます。',
   'rank-heading': 'ランキング',
   'rank-more': 'もっと見る（あと {n} 件）',
   'rank-wins-fmt': '{w}勝 / {b}戦',
@@ -322,7 +324,9 @@ registerLang('en', 'English', {
   'sidebar-search-ph': 'YouTube @handle or channel/video URL',
   'sidebar-search-add': 'Add',
   'view-gallery-title': 'Gallery',
-  'view-grid-title': 'List',
+  'view-grid-title': 'Grid',
+  'view-list-title': 'List',
+  'view-depth-title': 'Depth',
   // Mobile-specific
   'm-ch-panel-title': 'Channels',
   'm-ch-select': 'Select Channel',
@@ -369,7 +373,7 @@ registerLang('en', 'English', {
   'vote-pace-blazing': 'Blazing',
   // Ranking
   'rank-desc': 'Sorted by rating (win-rate based), highest first.',
-  'rank-rd-note': 'Faded thumbnails have fewer battles and lower rating confidence.',
+  'list-desc': 'All thumbnails. Click one to open its reactions.',
   'rank-heading': 'Ranking',
   'rank-more': 'Show more ({n} remaining)',
   'rank-wins-fmt': '{w}W / {b}',

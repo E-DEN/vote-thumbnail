@@ -891,7 +891,6 @@ html:has(input:not([type="range"], [type="checkbox"], [type="radio"]):focus, tex
   width: 140px;
   height: 80px;
   border-radius: 5px;
-  overflow: hidden;
   background: var(--surface2);
 }
 .m-rank-thumb {
@@ -899,6 +898,7 @@ html:has(input:not([type="range"], [type="checkbox"], [type="radio"]):focus, tex
   height: 100%;
   object-fit: cover;
   display: block;
+  border-radius: 5px;
 }
 .m-rank-badge {
   position: absolute;
@@ -907,19 +907,21 @@ html:has(input:not([type="range"], [type="checkbox"], [type="radio"]):focus, tex
   min-width: 22px;
   height: 22px;
   padding: 0 4px;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.45);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   color: #111;
   font-size: 11px;
   font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-bottom-right-radius: 5px;
+  border-radius: 5px 0 5px 0;
   font-variant-numeric: tabular-nums;
 }
-.m-rank-badge.top-1 { background: #ffd700; color: #5a3800; }
-.m-rank-badge.top-2 { background: #c0c0c0; color: #333; }
-.m-rank-badge.top-3 { background: #cd7f32; color: #fff; }
+.m-rank-badge.top-1 { background: rgba(255, 215, 0, 0.45); color: #5a3800; box-shadow: 0 0 5px rgba(255, 215, 0, 0.35); }
+.m-rank-badge.top-2 { background: rgba(192, 192, 192, 0.45); color: #333; box-shadow: 0 0 5px rgba(225, 232, 240, 0.3); }
+.m-rank-badge.top-3 { background: rgba(205, 127, 50, 0.45); color: #fff; box-shadow: 0 0 5px rgba(230, 140, 60, 0.35); }
 .m-rank-info {
   flex: 1;
   min-width: 0;
@@ -944,19 +946,6 @@ html:has(input:not([type="range"], [type="checkbox"], [type="radio"]):focus, tex
   flex-wrap: wrap;
   gap: 6px;
 }
-.m-rank-bar-bg {
-  height: 3px;
-  background: var(--surface2);
-  border-radius: 2px;
-  margin-top: 4px;
-  overflow: hidden;
-}
-.m-rank-bar-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 2px;
-}
-
 /* =====================
    Tab4: リアクション (ReactionPin)
 ===================== */

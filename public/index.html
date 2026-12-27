@@ -208,11 +208,13 @@
       <div id="listScreen" class="screen" style="display:none">
         <div id="listViewBar">
           <div class="view-bar" id="sortSplit">
-            <button class="vb-btn vb-lay active" id="listModeGalleryBtn" data-i18n-title="view-gallery-title" title="ギャラリー">
+            <button class="vb-btn vb-lay active" id="listModeGalleryBtn" data-i18n-aria="view-gallery-title" aria-label="ギャラリー">
               <i data-lucide="gallery-vertical" width="14" height="14"></i>
+              <span class="vb-label" data-i18n="view-gallery-title">ギャラリー</span>
             </button>
-            <button class="vb-btn vb-lay" id="listModeGridBtn" data-i18n-title="view-grid-title" title="グリッド">
+            <button class="vb-btn vb-lay" id="listModeGridBtn" data-i18n-aria="view-grid-title" aria-label="グリッド">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+                            <span class="vb-label" data-i18n="view-grid-title">グリッド</span>
             </button>
             <div class="vb-sep"></div>
             <div class="vb-sort-wrap">
@@ -232,7 +234,7 @@
               </button>
             </div>
             <div class="vb-sep"></div>
-            <button class="vb-btn title-search-toggle" id="listSearchToggle" type="button" aria-controls="listSearchBox" aria-expanded="false" data-i18n-title="search-title" title="タイトルで絞り込み">
+            <button class="vb-btn title-search-toggle" id="listSearchToggle" type="button" aria-controls="listSearchBox" aria-expanded="false" data-i18n-aria="search-title" aria-label="タイトルで絞り込み">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             </button>
             <div class="title-search" id="listSearchBox" hidden>
@@ -242,6 +244,7 @@
           </div>
         </div>
         <div id="listScrollBody">
+          <div class="list-header"><p class="rank-desc" data-i18n="list-desc">サムネイル一覧です、クリックで「ここ好き」が開きます。</p></div>
           <div id="listGrid"></div>
           <div id="shortsSentinel" style="height:1px;"></div>
         </div>
@@ -269,11 +272,13 @@
       <div id="rankingScreen" class="screen" style="display:none">
         <div id="rankViewBar">
           <div class="view-bar" id="rankViewBarInner">
-            <button class="vb-btn vb-lay active" id="rankModeListBtn" title="リスト">
+            <button class="vb-btn vb-lay active" id="rankModeListBtn" data-i18n-aria="view-list-title" aria-label="リスト">
               <i data-lucide="list" width="14" height="14"></i>
+              <span class="vb-label" data-i18n="view-list-title">リスト</span>
             </button>
-            <button class="vb-btn vb-lay" id="rankModeDepthBtn" title="デプス">
+            <button class="vb-btn vb-lay" id="rankModeDepthBtn" data-i18n-aria="view-depth-title" aria-label="デプス">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14"/><path d="M5 21h14"/><rect x="3" y="7" width="18" height="10" rx="1"/></svg>
+              <span class="vb-label" data-i18n="view-depth-title">デプス</span>
             </button>
             <!-- デプスモード専用コントロール -->
             <div id="rankDepthControls" style="display:none;"></div>
@@ -282,7 +287,6 @@
         <div id="rankScrollBody">
           <div class="ranking-header">
             <p class="rank-desc" data-i18n="rank-desc">レーティング（勝率ベース）の高い順に並んでいます。</p>
-            <p class="rank-desc" data-i18n="rank-rd-note">サムネが薄い場合、対戦数が少なくレーティングの信頼度が低いことを示します。</p>
           </div>
           <div class="rank-list" id="rankList"></div>
         </div>
@@ -410,7 +414,7 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="M11 4h10"/><path d="M11 8h7"/><path d="M11 12h4"/></svg>
               </button>
               <div class="vb-sep"></div>
-              <button class="vb-btn title-search-toggle" id="rsSearchToggle" type="button" aria-controls="rsSearchBox" aria-expanded="false" data-i18n-title="search-title" title="タイトルで絞り込み">
+              <button class="vb-btn title-search-toggle" id="rsSearchToggle" type="button" aria-controls="rsSearchBox" aria-expanded="false" data-i18n-aria="search-title" aria-label="タイトルで絞り込み">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
               </button>
             </div>

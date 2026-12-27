@@ -3,7 +3,7 @@
 import { pickDominantCategory, sortVideos } from '../../js/video-sort.js';
 import { filterByTitle, getTitleQuery, initTitleSearch, resetTitleQuery } from '../../js/title-search.js';
 import { t, applyLang } from '../../js/i18n.js';
-import { state, LS_CAT, LS_SORT, LS_CHANNELS, LS_API_KEY, LS_RSS_ONLY, LS_SIDEBAR_ORDER, WASHOKU_PALETTE } from '../../js/state.js';
+import { state, LS_CAT, LS_SORT, LS_CHANNELS, LS_API_KEY, LS_RSS_ONLY, LS_SIDEBAR_ORDER, RANK_MAX, WASHOKU_PALETTE } from '../../js/state.js';
 import { loadRating, applyVoteLocal, syncVoteToServer, getVotePair, setVotePair, pickPair, _playedPairs, _pairKey, getRating, getWins, getBattles } from '../../js/rating.js';
 import { loadChannels, saveChannels, loadVideosForChannel, saveVideosForChannel, fetchChannelVideos, filteredVideos } from '../../js/storage.js';
 import { descToHtml } from '../../js/format.js';
@@ -1823,20 +1823,16 @@ function renderRanking() {
   if (pool.length === 0) { renderNoCat('mRankList'); return; }
 
   const sorted = pool.slice().sort((a, b) => getRating(b.id) - getRating(a.id));
-  const maxRating = getRating(sorted[0].id);
-  const minRating = getRating(sorted[sorted.length - 1].id);
-  const range = maxRating - minRating || 1;
 
   list.innerHTML = '';
   const frag = document.createDocumentFragment();
 
-  sorted.slice(0, 100).forEach((v, idx) => {
+  sorted.slice(0, RANK_MAX).forEach((v, idx) => {
     const rank    = idx + 1;
     const rating  = Math.round(getRating(v.id));
     const wins    = getWins(v.id);
     const battles = getBattles(v.id);
     const wr      = battles > 0 ? Math.round(wins / battles * 100) : 0;
-    const barPct  = Math.round((getRating(v.id) - minRating) / range * 100);
 
     const item = document.createElement('div');
     item.className = 'm-rank-item';
@@ -1875,16 +1871,8 @@ function renderRanking() {
     if (battles > 0) scoreParts.push('<span>' + t('rank-wins-fmt', {w: wins, b: battles}) + ' (' + wr + '%)</span>');
     score.innerHTML = scoreParts.join('') + _mBuildPinDot(v, _mRsMyPins, _mRsPinColor);
 
-    const barBg = document.createElement('div');
-    barBg.className = 'm-rank-bar-bg';
-    const barFill = document.createElement('div');
-    barFill.className = 'm-rank-bar-fill';
-    barFill.style.width = barPct + '%';
-    barBg.appendChild(barFill);
-
     info.appendChild(title);
     info.appendChild(score);
-    info.appendChild(barBg);
 
     item.appendChild(thumbWrap);
     item.appendChild(info);
